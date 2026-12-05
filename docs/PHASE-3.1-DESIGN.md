@@ -1,6 +1,6 @@
 # Phase 3.1 Design: Query Decomposition (conditional multi-query retrieval)
 
-**Status: design only. Implementation has not started.** This document is for implementation review.
+**Status: implemented (2026-10-27); evaluation `IN PROGRESS` — see [EXPERIMENT-05-DECOMPOSITION-INTERIM.md](EXPERIMENT-05-DECOMPOSITION-INTERIM.md).** This document preserves the original pre-implementation design review.
 
 | | |
 |---|---|
@@ -220,7 +220,7 @@ generate           UNCHANGED node and prompt
 END
 ```
 
-It remains a DAG: no loops, no grading, exactly 2 LLM calls per question.
+It remains a DAG: no loops, no grading, 2 LLM calls per question when `max_sub_questions > 1` (1 LLM call when `max_sub_questions == 1`).
 
 ### State changes
 
@@ -228,12 +228,13 @@ It remains a DAG: no loops, no grading, exactly 2 LLM calls per question.
 |---|---|---|---|---|
 | `question` | existing | `str` | input | decompose, generate |
 | `sub_questions` | **new** | `list[str]` | decompose | router, evaluator (recorded for analysis) |
-| `retrieved` | **new** | `Annotated[list[Document], operator.add]` | retrieve_one (per `Send`) | merge |
+| `decomposition_error` | **new** | `str \| None` | decompose | optional diagnostic (if listed in `record_keys`) |
+| `retrieved` | **new** | `Annotated[list[RetrievalHit], operator.add]` | retrieve_one (per `Send`) | merge |
 | `documents` | existing | `list[Document]` | **merge** (was retrieve) | generate, evaluator |
 | `context` | existing | `str` | merge | generate |
 | `answer` | existing | `str` | generate | evaluator |
 
-`retrieve_one` receives `{"sub_question": str}` through `Send`. The evaluator contract (`question` in, `answer` and `documents` out) is unchanged.
+`retrieve_one` receives `{"sub_question": str, "sub_question_index": int}` (`RetrieveOneInput`) through `Send` so `merge_hits` preserves original-question priority. The evaluator contract (`question` in, `answer` and `documents` out) is unchanged.
 
 ## 12. Files and code impact
 
@@ -287,4 +288,4 @@ Plus one integration test on the real Qdrant: C03 retrieves both PEP 518 and PEP
 
 ## 16. Implementation status
 
-**Not started.** No Phase 3 code, configs or tests exist. Basic RAG, the benchmark, the golden dataset, the Ragas configuration and the judge are unchanged. The only actions taken were a read-only retrieval probe against the existing index and edits to this document.
+**Implemented (2026-10-27)** in `src/archagenticrag/graphs/decompose_rag.py`, `tests/rag/test_decompose_rag.py`, and `eval/configs/{phase3-1-decomposition,control-b1-topk8,control-b2-mmr}.yaml`. Initial evaluation runs exist under `eval/results/`, with 3 system errors (`C05`, `F02`, `G02`) pending Qdrant-backed `--no-judge` retry and 29 items pending Tier 2 judging; see [EXPERIMENT-05-DECOMPOSITION-INTERIM.md](EXPERIMENT-05-DECOMPOSITION-INTERIM.md).

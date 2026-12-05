@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from archagenticrag.evaluation.providers import PROVIDERS
+from archagenticrag.providers import ProviderStrategy
 
 MetricName = Literal[
     "faithfulness",
@@ -86,11 +87,13 @@ class SystemConfig(_Strict):
     retrieval: dict = Field(default_factory=dict)  # e.g. {top_k: 4, search_type: similarity}
     chunking: dict = Field(default_factory=dict)  # e.g. {strategy: ..., chunk_size: ..., chunk_overlap: ...}
     decomposition: dict | None = None  # Phase 3.1 query decomposition; validated by rag.settings
+    provider_strategy: ProviderStrategy | None = None  # generator provider pool (docs/MULTI-PROVIDER-FALLBACK.md)
 
 
 class JudgeConfig(_Strict):
     llm: ModelRef
     embedding: ModelRef  # needed by Ragas AnswerRelevancy
+    provider_strategy: ProviderStrategy | None = None  # judge LLM provider pool; embeddings are not routed
 
 
 class Pricing(_Strict):
@@ -129,12 +132,19 @@ class EvalConfig(_Strict):
 
     def fingerprint(self) -> str:
         data = self.model_dump(mode="json")
+        # Paths dump with the separator of the running OS. Every recorded fingerprint was computed on Windows, so the
+        # backslash form is the canonical one: hash it on every OS. Only the hashed copy changes, not the config.
+        data["dataset"] = {key: str(PureWindowsPath(value)) for key, value in data["dataset"].items()}
         # Fields added after the baseline run are left out while unset, so configs that do
         # not use them (the Phase 2 baseline) keep their original fingerprint.
         if data["system"].get("decomposition") is None:
             del data["system"]["decomposition"]
         if not data["target"].get("record_keys"):
             del data["target"]["record_keys"]
+        if data["system"].get("provider_strategy") is None:
+            del data["system"]["provider_strategy"]
+        if data["judge"].get("provider_strategy") is None:
+            del data["judge"]["provider_strategy"]
         canonical = json.dumps(data, sort_keys=True)
         return hashlib.sha256(canonical.encode()).hexdigest()[:16]
 

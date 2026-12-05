@@ -1,0 +1,224 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-hooks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify pre-commit hook mode and LF line endings
+        run: |
+          test -x .githooks/pre-commit
+          mode=$(git ls-files --stage .githooks/pre-commit | awk '{print $1}')
+          test "$mode" = "100755"
+          python3 -c 'from pathlib import Path; assert b"\r\n" not in Path(".githooks/pre-commit").read_bytes()'
+
+      - name: Exercise versioned pre-commit hook on Linux
+        run: |
+          hook_repo="$RUNNER_TEMP/hook-repo"
+          git clone --local . "$hook_repo"
+          git -C "$hook_repo" config user.name "CI Test"
+          git -C "$hook_repo" config user.email "ci@example.com"
+          git -C "$hook_repo" config core.hooksPath .githooks
+
+          python3 - "$hook_repo" "$RUNNER_TEMP" <<'PY'
+          import os
+          import shutil
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          repo = Path(sys.argv[1])
+          temp = Path(sys.argv[2])
+
+          def git(*args: str, env: dict | None = None) -> subprocess.CompletedProcess[str]:
+              return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, env=env)
+
+          def commit(msg: str, env: dict | None = None) -> subprocess.CompletedProcess[str]:
+              return git("commit", "-q", "-m", msg, env=env)
+
+          # a) Clean commit (notes.md + .env.example) exits 0
+          (repo / "notes.md").write_text("clean note\n", encoding="utf-8")
+          (repo / ".env.example").write_text("GROQ_API_KEY=\nSAMBANOVA_API_KEY=your-key-here\n", encoding="utf-8")
+          assert git("add", "notes.md", ".env.example").returncode == 0
+          res = commit("clean commit")
+          assert res.returncode == 0, res.stderr
+
+          # b) Secret detection (runtime-assembled Groq key in leak.txt)
+          fake_groq = "gsk" + "_" + "A1b2C3d4" * 4
+          (repo / "leak.txt").write_text(f"token={fake_groq}\n", encoding="utf-8")
+          assert git("add", "leak.txt").returncode == 0
+          res = commit("leak commit")
+          assert res.returncode != 0
+          assert "Groq key" in res.stderr and "leak.txt" in res.stderr, res.stderr
+          assert fake_groq not in res.stderr + res.stdout
+          assert git("reset", "-q", "HEAD", "leak.txt").returncode == 0
+          (repo / "leak.txt").unlink()
+
+          # c) Staging .env is blocked
+          (repo / ".env").write_text("FOO=bar\n", encoding="utf-8")
+          assert git("add", "-f", ".env").returncode == 0
+          res = commit("env commit")
+          assert res.returncode != 0
+          assert ".env is an environment file" in res.stderr, res.stderr
+          assert git("reset", "-q", "HEAD", ".env").returncode == 0
+          (repo / ".env").unlink()
+
+          # d) Value from unstaged .env appearing in staged page.md is blocked without echoing
+          shapeless = "ci-shapeless-" + "secret-value-" + "9f3a1c7e"
+          (repo / ".env").write_text(f"PROVIDER_API_KEY={shapeless}\n", encoding="utf-8")
+          (repo / "page.md").write_text(f"see {shapeless}\n", encoding="utf-8")
+          assert git("add", "page.md").returncode == 0
+          res = commit("env leak commit")
+          assert res.returncode != 0
+          assert "PROVIDER_API_KEY" in res.stderr and "page.md" in res.stderr, res.stderr
+          assert shapeless not in res.stderr + res.stdout
+          assert git("reset", "-q", "HEAD", "page.md").returncode == 0
+          (repo / "page.md").unlink()
+          (repo / ".env").unlink()
+
+          # e) Python discovery & stub rejection
+          stub_bin = temp / "stub-bin"
+          stub_bin.mkdir(parents=True, exist_ok=True)
+          stub_py3 = stub_bin / "python3"
+          stub_py3.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+          stub_py3.chmod(0o755)
+          real_py3 = shutil.which("python3")
+          assert real_py3
+          stub_py = stub_bin / "python"
+          if stub_py.exists() or stub_py.is_symlink():
+              stub_py.unlink()
+          stub_py.symlink_to(real_py3)
+          (repo / "stub_clean.md").write_text("stub fallback check\n", encoding="utf-8")
+          assert git("add", "stub_clean.md").returncode == 0
+          env_stub = {**os.environ, "PATH": f"{stub_bin}:{os.environ['PATH']}"}
+          res = commit("stub fallback", env=env_stub)
+          assert res.returncode == 0, res.stderr
+
+          # f) Fail-closed when Python is unavailable
+          no_py_bin = temp / "no-py-bin"
+          no_py_bin.mkdir(parents=True, exist_ok=True)
+          for name in ("python3", "python"):
+              p = no_py_bin / name
+              p.write_text("#!/bin/sh\nexit 127\n", encoding="utf-8")
+              p.chmod(0o755)
+          (repo / "no_py.md").write_text("no python check\n", encoding="utf-8")
+          assert git("add", "no_py.md").returncode == 0
+          env_no_py = {**os.environ, "PATH": f"{no_py_bin}:{os.environ['PATH']}"}
+          res = commit("no python", env=env_no_py)
+          assert res.returncode != 0
+          assert "Python 3 was not found" in res.stderr, res.stderr
+          assert git("reset", "-q", "HEAD", "no_py.md").returncode == 0
+          (repo / "no_py.md").unlink()
+
+          # g) Fail-closed when guard.py errors
+          (repo / ".claude" / "hooks" / "guard.py").write_text("import sys; sys.stderr.write('scanner crashed\\n'); raise SystemExit(7)\n", encoding="utf-8")
+          (repo / "broken_scanner.md").write_text("scanner failure check\n", encoding="utf-8")
+          assert git("add", "broken_scanner.md").returncode == 0
+          res = commit("broken scanner")
+          assert res.returncode != 0 and "scanner crashed" in res.stderr, f"expected fail-closed stderr, got rc={res.returncode}: {res.stderr}"
+          PY
+
+  offline-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Install project and test dependencies
+        run: |
+          uv venv --clear --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[eval]" pytest pytest-asyncio
+
+      - name: Run offline test suite
+        run: .venv/bin/python -m pytest -q
+
+      - name: Verify frozen artifacts and all six config fingerprints
+        run: |
+          .venv/bin/python - <<'PY'
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          res = subprocess.run([".venv/bin/python", ".claude/hooks/guard.py", "verify"], capture_output=True, text=True)
+          print(res.stdout, end="")
+          print(res.stderr, end="", file=sys.stderr)
+          assert res.returncode == 0, f"guard.py verify exited {res.returncode}"
+          reg = json.loads(Path("docs/ai-development/frozen-artifacts.json").read_text(encoding="utf-8"))
+          lines = res.stdout.splitlines()
+          for name in reg["fingerprints"]:
+              matches = [line for line in lines if name in line]
+              assert len(matches) == 1 and matches[0].startswith("OK "), f"Expected OK for {name}, got: {matches}"
+          PY
+
+  integration-qdrant:
+    runs-on: ubuntu-latest
+    needs: [linux-hooks, offline-tests]
+    timeout-minutes: 15
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.19.1
+        ports:
+          - 6333:6333
+          - 6334:6334
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure model cache paths
+        run: |
+          echo "HF_HOME=$RUNNER_TEMP/hf-cache" >> "$GITHUB_ENV"
+          echo "FASTEMBED_CACHE_PATH=$RUNNER_TEMP/fastembed-cache" >> "$GITHUB_ENV"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/hf-cache
+            ${{ runner.temp }}/fastembed-cache
+          key: ${{ runner.os }}-fastembed-${{ hashFiles('pyproject.toml', 'eval/configs/baseline-basic-rag.yaml', 'eval/configs/exp02-hybrid-bm25.yaml', 'eval/configs/exp03-hybrid-rerank.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-fastembed-
+
+      - name: Install project and test dependencies
+        run: |
+          uv venv --clear --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[eval]" pytest pytest-asyncio
+
+      - name: Wait for Qdrant readiness
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:6333/readyz >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Qdrant did not become ready in time" >&2
+          exit 1
+
+      - name: Seed ephemeral Qdrant collections
+        run: |
+          .venv/bin/python -m archagenticrag.rag.ingest eval/configs/baseline-basic-rag.yaml
+          .venv/bin/python -m archagenticrag.rag.ingest eval/configs/exp02-hybrid-bm25.yaml
+
+      - name: Run integration tests
+        run: .venv/bin/python -m pytest -m integration -q -rs

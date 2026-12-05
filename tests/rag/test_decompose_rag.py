@@ -23,8 +23,11 @@ from archagenticrag.rag.vector_store import index_documents
 
 from ..rag.conftest import REPO_ROOT
 from .test_basic_rag import RecordingChatModel
+from .test_hybrid_rag import HYBRID, FakeSparse
+from .test_rerank import MODEL as RERANK_MODEL, FakeEncoder
 
 QUESTION = "What is the maximum line length?"
+_UNSET = object()
 
 
 class FakeDecomposerLLM(RecordingChatModel):
@@ -32,6 +35,7 @@ class FakeDecomposerLLM(RecordingChatModel):
 
     proposals: list[str] = []
     fail: bool = False
+    structured_result: Any = _UNSET
     decompose_calls: list[Any] = []
 
     def with_structured_output(self, schema, **kwargs):  # noqa: ANN001, ANN003
@@ -41,6 +45,8 @@ class FakeDecomposerLLM(RecordingChatModel):
             self.decompose_calls.append(prompt_value)
             if self.fail:
                 raise ValueError("decomposer returned invalid JSON")
+            if self.structured_result is not _UNSET:
+                return self.structured_result
             return SubQuestions(sub_questions=list(self.proposals))
 
         return RunnableLambda(run)
@@ -69,8 +75,15 @@ def indexed(memory_client, system, fake_embeddings, sample_chunks):
     return memory_client
 
 
-def _graph(indexed, system, fake_embeddings, proposals=(), fail=False):
-    llm = FakeDecomposerLLM(responses=["79 characters."], seen=[], proposals=list(proposals), fail=fail, decompose_calls=[])
+def _graph(indexed, system, fake_embeddings, proposals=(), fail=False, structured_result=_UNSET):
+    llm = FakeDecomposerLLM(
+        responses=["79 characters."],
+        seen=[],
+        proposals=list(proposals),
+        fail=fail,
+        structured_result=structured_result,
+        decompose_calls=[],
+    )
     return build_graph(system=system, client=indexed, embeddings=fake_embeddings, llm=llm), llm
 
 
@@ -248,3 +261,76 @@ def test_max_one_sub_question_skips_the_decomposer(indexed, decomposition_system
     graph, llm = _graph(indexed, decomposition_system, fake_embeddings, proposals=["never used?"])
     out = graph.invoke({"question": QUESTION})
     assert out["sub_questions"] == [QUESTION] and llm.decompose_calls == []
+
+
+def test_unexpected_decomposer_output_records_error_and_falls_back(indexed, decomposition_system, fake_embeddings):
+    graph, _ = _graph(indexed, decomposition_system, fake_embeddings, structured_result={"sub_questions": ["ignored"]})
+    out = graph.invoke({"question": QUESTION})
+    assert out["sub_questions"] == [QUESTION]
+    assert out["decomposition_error"] == "unexpected decomposer output: dict"
+    assert out["documents"] and out["answer"] == "79 characters."
+
+
+async def test_run_target_persists_sub_questions_and_decomposition_error(indexed, decomposition_system, fake_embeddings):
+    ref = TargetRef(
+        factory="archagenticrag.graphs.decompose_rag:build_graph",
+        record_keys=["sub_questions", "decomposition_error"],
+    )
+    ok_graph, _ = _graph(indexed, decomposition_system, fake_embeddings, proposals=["What is PEP 20?"])
+    ok_res = await run_target(ok_graph, ref, QUESTION)
+    assert ok_res.recorded == {"sub_questions": [QUESTION, "What is PEP 20?"], "decomposition_error": None}
+
+    bad_graph, _ = _graph(indexed, decomposition_system, fake_embeddings, structured_result=None)
+    bad_res = await run_target(bad_graph, ref, QUESTION)
+    assert bad_res.recorded == {
+        "sub_questions": [QUESTION],
+        "decomposition_error": "unexpected decomposer output: NoneType",
+    }
+
+
+def test_build_graph_forwards_sparse_embeddings_encoder_and_reranker_metadata(
+    memory_client, decomposition_system, fake_embeddings, sample_chunks
+):
+    import copy
+
+    hybrid_rerank = copy.deepcopy(decomposition_system)
+    hybrid_rerank["retrieval"].update(HYBRID, candidate_k=20)
+    hybrid_rerank["retrieval"]["qdrant"]["collection"] = "peps_test_decompose_hybrid_rerank"
+    hybrid_rerank["reranker"] = {"provider": "local", "model": RERANK_MODEL}
+    chunks = [
+        Document(
+            page_content=f"{c.page_content} {i}",
+            metadata={**c.metadata, "chunk_id": f"{c.metadata['doc_id']}#{i:03d}"},
+        )
+        for i in range(6)
+        for c in sample_chunks
+    ]
+    index_documents(
+        memory_client,
+        parse_settings(hybrid_rerank),
+        fake_embeddings,
+        chunks,
+        {"corpus_id": "test"},
+        sparse_embeddings=FakeSparse(),
+    )
+    encoder = FakeEncoder()
+    llm = FakeDecomposerLLM(responses=["79 characters."], seen=[], proposals=["What is PEP 20?"], decompose_calls=[])
+    graph = build_graph(
+        system=hybrid_rerank,
+        client=memory_client,
+        embeddings=fake_embeddings,
+        llm=llm,
+        sparse_embeddings=FakeSparse(),
+        encoder=encoder,
+    )
+    assert graph.eval_metadata["reranker"] == {
+        "provider": "local",
+        "model": RERANK_MODEL,
+        "temperature": None,
+        "candidate_k": 20,
+    }
+    assert graph.eval_metadata["index"]["retrieval_mode"] == "hybrid"
+
+    out = graph.invoke({"question": QUESTION})
+    assert sorted(q for q, _ in encoder.calls) == sorted(out["sub_questions"])
+    assert out["documents"] and out["answer"] == "79 characters."
