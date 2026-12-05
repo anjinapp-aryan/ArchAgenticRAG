@@ -116,6 +116,8 @@ def build_graph(
     client: Any = None,
     embeddings: Embeddings | None = None,
     llm: BaseChatModel | None = None,
+    sparse_embeddings: Any = None,
+    encoder: Any = None,
 ):
     """Build the Phase 3.1 graph from the ``system`` config section (needs ``system.decomposition``).
 
@@ -138,8 +140,8 @@ def build_graph(
         strategy=settings.provider_strategy,
     )
 
-    store, index_meta = open_store(client, settings, embeddings)
-    retriever = make_retriever(store, settings)
+    store, index_meta = open_store(client, settings, embeddings, sparse_embeddings)
+    retriever = make_retriever(store, settings, encoder)
     decompose_chain = DECOMPOSE_PROMPT.partial(max_extra=decomposition.max_sub_questions - 1) | llm.with_structured_output(
         SubQuestions
     )
@@ -151,8 +153,10 @@ def build_graph(
             return {"sub_questions": [question], "decomposition_error": None}
         try:
             result = decompose_chain.invoke({"question": question}, config=config)
-            proposed = result.sub_questions if isinstance(result, SubQuestions) else []
-            error = None
+            if isinstance(result, SubQuestions):
+                proposed, error = result.sub_questions, None
+            else:
+                proposed, error = [], f"unexpected decomposer output: {type(result).__name__}"
         except Exception as exc:  # recorded in state; retrieval still runs for the original question
             proposed, error = [], f"{type(exc).__name__}: {exc}"
         return {
@@ -196,4 +200,6 @@ def build_graph(
         "decompose_prompt": DECOMPOSE_SYSTEM_PROMPT,
         "decomposition": decomposition.model_dump(),
     }
+    if settings.reranker is not None:
+        graph.eval_metadata["reranker"] = {**settings.reranker.model_dump(), "candidate_k": settings.retrieval.candidate_k}
     return graph

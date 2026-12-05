@@ -27,7 +27,7 @@ experiments:
     name: Multi-query (query decomposition, Phase 3.1)
     run_names: [phase3-1-decomposition]
     config: eval/configs/phase3-1-decomposition.yaml
-    report: docs/PHASE-3.1-DESIGN.md
+    report: docs/EXPERIMENT-05-DECOMPOSITION-INTERIM.md
   - id: "06"
     name: CRAG
   - id: "07"
@@ -46,8 +46,12 @@ experiments:
     name: "Control B1: Basic RAG, top_k 8"
     role: control
     run_names: [control-b1-topk8]
+    config: eval/configs/control-b1-topk8.yaml
+    report: docs/EXPERIMENT-05-DECOMPOSITION-INTERIM.md
   - id: 05-B2
     name: "Control B2: Basic RAG, MMR (fetch_k 20)"
     role: control
     run_names: [control-b2-mmr]
+    config: eval/configs/control-b2-mmr.yaml
+    report: docs/EXPERIMENT-05-DECOMPOSITION-INTERIM.md
     answer_eval: skipped        # user decision 2026-10-27: retrieval-level analysis only

@@ -28,7 +28,7 @@ The staged or working-tree changes; the `.env` variable names (never values).
 5. **Chat.** Never ask the user to paste a key. If a key appears in chat, say it must be rotated.
 
 ## Required checks
-- Known hook blind spots (verified 2026-11-03 with synthetic tokens): OpenRouter `sk-or-v1-…`, SambaNova (UUID form) and Cloudflare tokens are **not** matched by the hook. Step 3 covers them. Report this to the user rather than editing the hook.
+- Known hook scope (`guard.py`): OpenRouter `sk-or-v1-` keys, `OPENROUTER_API_KEY`, `SAMBANOVA_API_KEY`, and `CLOUDFLARE_API_TOKEN` (assigned or in `.env`) are covered by `guard.py`; only unassigned bare SambaNova UUIDs or Cloudflare 40-char tokens without `.env` rely on step 3.
 - Logs and exception text added by the change cannot contain headers or keys.
 - New error paths use the existing redaction.
 

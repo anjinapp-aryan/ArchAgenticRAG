@@ -361,6 +361,27 @@ def test_api_keys_never_appear_in_records_errors_or_reprs(env):
     assert "[REDACTED]" in json.dumps(calls)
 
 
+@pytest.mark.parametrize(
+    ("status", "exc_type"),
+    [
+        (401, openai.AuthenticationError),
+        (400, openai.BadRequestError),
+    ],
+)
+def test_non_fallback_errors_redact_echoed_api_keys(env, status, exc_type):
+    echoed = err(f"bad key {KEYS['GEMINI_API_KEY']} rejected")
+    llm, providers = _llm({"gemini": [(status, echoed, {})]})
+    with collect_provider_calls() as calls, pytest.raises(exc_type) as raised:
+        llm.invoke("hi")
+    assert providers.providers_called() == ["gemini"]
+    assert calls[0]["fallback_used"] is False
+    for secret in KEYS.values():
+        assert secret not in str(raised.value)
+        assert secret not in json.dumps(calls)
+    assert "[REDACTED]" in str(raised.value)
+    assert "[REDACTED]" in json.dumps(calls)
+
+
 def test_single_mode_and_no_strategy_build_the_original_client(env):
     for strategy in (None, {"mode": "single"}):
         llm = chat_model("groq", "openai/gpt-oss-120b", 0, strategy=strategy)

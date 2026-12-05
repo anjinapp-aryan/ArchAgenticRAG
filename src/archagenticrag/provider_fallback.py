@@ -279,7 +279,7 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
                         daily_quota=is_daily_quota(text),
                         message=self._redact(text)[:300],
                     )
-                    last_error_response = self._rebuild(request, response, resp_body)
+                    last_error_response = self._rebuild(request, response, self._redact(text).encode("utf-8"))
                     if failure not in FALLBACK_ELIGIBLE:
                         record.update(actual_provider=route.provider, actual_model=route.model, outcome="error")
                         return last_error_response  # surfaced by the SDK as its usual exception
