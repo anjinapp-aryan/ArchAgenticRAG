@@ -6,3 +6,8 @@ __pycache__/
 *.egg-info/
 eval/results/*/
 !eval/results/.gitkeep
+simulator-api/.venv/
+simulator-ui/node_modules/
+simulator-ui/.next/
+simulator-ui/.env
+simulator-ui/.env.local

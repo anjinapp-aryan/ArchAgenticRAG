@@ -18,6 +18,8 @@ Per-file details are in `data/corpus/peps/MANIFEST.json`.
 | [GiovanniPasq/agentic-rag-for-dummies](https://github.com/GiovanniPasq/agentic-rag-for-dummies) `project/rag_agent/schemas.py`, `prompts.py`, `edges.py` | MIT, Copyright (c) 2025 Giovanni Pasqualino | `394c4f7` | Phase 3.1: the sub-question schema shape (`questions: list[str]`), the rules "split only truly separate information needs, max 3 / preserve names exactly / do not add facts", and one LangGraph `Send` per sub-question. Clarification branch, agent loop and per-sub-question answering not used. | `src/archagenticrag/graphs/decompose_rag.py` |
 
 | [Donchitos/Claude-Code-Game-Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) | MIT, Copyright (c) 2026 Donchitos | `05ad7c8` | Ideas only, no code copied (REFERENCE): path-scoped rules, guard hooks on commit/push/write, a static linter for agent instructions | `.claude/rules/`, `.claude/hooks/guard.py`, `tests/ai_development/`; rationale in `docs/ai-development/STUDIO_REUSE_AUDIT.md` |
+| [Kain-90/RAG-Play](https://github.com/Kain-90/RAG-Play) | MIT, Copyright (c) 2024 Kain Shu | `b6a3f5ce06a1e2f6ddf9958f52e348d819eaffb4` | Visual RAG Playground Next.js/shadcn UI shell (stripped `@vercel/analytics` and hardcoded Groq/Mistral configs; added `PipelineSimulatorTab` and `/api/pipelines`, `/api/simulate` proxies) | `simulator-ui/` |
+| [RUC-NLPIR/FlashRAG](https://github.com/RUC-NLPIR/FlashRAG) | MIT, Copyright (c) 2024 Jiajie Jin | `v0.4.1` (`221e30d365c6e7bd73fea9f3805ceb69d04b6d5a`) | `Config`, `Dataset`, `PromptTemplate`, `SequentialPipeline` wrapped in FastAPI simulation endpoints | `simulator-api/` |
 
 Both projects are MIT licensed. Their notice is reproduced here:
 
@@ -55,6 +57,9 @@ Both projects are MIT licensed. Their notice is reproduced here:
 | pytrec-eval-terrier 0.5.11 | MIT | trec_eval backend of ir-measures |
 | pydantic, PyYAML | MIT | Config and schema validation |
 | python-dotenv | BSD-3-Clause | Loads `.env` |
+| fastapi, uvicorn, starlette | MIT / BSD-3-Clause | Simulator FastAPI HTTP bridge (`simulator-api/`) |
+| umap-learn | BSD-3-Clause | 2D embedding-space projection (`simulator-api/`) |
+| bm25s, rank-bm25, faiss-cpu | MIT | Sparse BM25 and dense vector indexing for FlashRAG simulator (`simulator-api/`) |
 
 ## Services (not redistributed)
 
