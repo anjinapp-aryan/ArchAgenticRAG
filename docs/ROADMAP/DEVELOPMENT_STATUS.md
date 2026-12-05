@@ -43,6 +43,9 @@
 - **[APPROVAL GATE]** PR #1 (`feat/experiment-lab-hybrid-fallback` → `main`) is `OPEN`; do not merge or push without explicit user approval.
 
 ### P1 — Existing Incomplete Work & Prerequisite Decisions
+- **[OPEN]** PR #1 needs the Phase 4.1 fixes pushed, then green CI including `integration-qdrant`.
+- **[OPEN, known gap]** `benchmark.py` reads a run manifest's dataset path as written; a run recorded on Windows would report no qrels on Linux.
+- **[OPEN, known gap]** `guard.py verify` reports fingerprints as `SKIPPED`, not `MISMATCH`, if computing them fails.
 - **[DONE in Milestone 1]** Interim retrieval report for Phase 3.1 (`05`) + Controls (`05-B1`, `05-B2`) and stale doc/registry sync.
 - **[BLOCKED on Qdrant]** Retry failed system calls via `resume_eval.py --no-judge` for `05` (`C05`, `F02`, `G02`), `05-B1` (`B02`, `E05`, `F06`), and `05-B2` (`F06`).
 - **[APPROVAL GATE — Judge Quota]** Decide whether to spend free-tier judge quota (`resume_eval.py`) on `02` Hybrid (42 pending — strongest retrieval arm), `05` (29 pending), and/or `05-B1` (41 pending).
@@ -63,12 +66,17 @@
 
 ---
 
-## 4. Test & Verification Status (Latest Observed)
+## 4. Test & Verification Status (Latest Observed, 2026-12-05)
 
-- **Offline tests:** `PASS` (`418 passed, 0 failed, 0 skipped; 22 deselected = NOT RUN` via `$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH; .venv/Scripts/python -m pytest -q` with `BypassSandbox: true`; note on Windows, `asyncio` loopback sockets hang/fail inside network-isolated sandbox mode).
-- **Integration tests (`-m integration`):** `BLOCKED` (Qdrant unreachable at `http://localhost:6333`; `4 passed, 14 skipped, 422 deselected` — all 14 Qdrant-dependent tests skipped).
-- **Live tests (`-m live`):** `NOT RUN` (`4/440` tests collected; requires Qdrant + free-tier API quota).
-- **Frozen artifacts (`guard.py verify`):** `PASS` (`14 OK, 0 MISMATCH, 0 SKIPPED`).
+**CI on the pushed PR head `689d7f1` is red** (run 47504818782): `linux-hooks` PASS; `offline-tests` FAIL (416 passed, 7 failed, 2 skipped, 22 deselected); `integration-qdrant` SKIPPED.
+
+The fixes below are local and **not pushed**, so Linux CI has not seen them. Windows, in a checkout without `eval/results/` or `.env`:
+
+- **Offline tests:** `PASS` (461 passed, 1 skipped: run-results secret check, 22 deselected = NOT RUN).
+- **Linux offline tests and Linux hook job on the fix:** `NOT RUN`.
+- **Integration (`-m integration`):** `BLOCKED` locally (Docker daemon not running); never executed in CI.
+- **Live (`-m live`):** `NOT RUN`.
+- **Frozen artifacts (`guard.py verify`, machine that holds the baseline run):** `PASS` (14 OK, 0 MISMATCH, 0 SKIPPED).
 
 ---
 
@@ -79,4 +87,5 @@
 | 2026-12-05 | Audit | Verified PR #1 `OPEN`, clean tree on `feat/experiment-lab-hybrid-fallback`, baseline fingerprint `63bf3b5f990cc9e5` intact (`14 OK`), Qdrant unreachable. |
 | 2026-12-05 | Milestone 1 | Diagnosed `05` dense collapse on `C03` despite accurate sub-question split; confirmed `05-B2` (`MMR`) interim retrieval regression (`R@4 0.436` vs `0.575`). |
 | 2026-12-05 | Milestone 1 | Fixed non-fallback HTTP error body redaction in `provider_fallback.py`, added `sparse_embeddings`/`encoder` & error recording parity in `decompose_rag.py`, synced studio/docs/registry. |
+| 2026-12-05 | Phase 4.1 | Config fingerprints now hash dataset paths in their Windows form on every OS, so recorded values are unchanged and Linux can reproduce them. Docs may name the gitignored run files listed in the frozen register. A secret that only starts like a placeholder is no longer skipped by the scanner. `docling-core` is pinned to 2.99.0: a fresh install resolved a newer release that chunks the corpus differently from the frozen qrels. |
 | 2026-12-05 | Milestone 2 | Completed Experiment 04 audit (`DEFER now`; architectural blueprint ready if later authorized) and prerequisite decision matrix in `EXPERIMENT-04-QUERY-REWRITE-AUDIT.md`. |

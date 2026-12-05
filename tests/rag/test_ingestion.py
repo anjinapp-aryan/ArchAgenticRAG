@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import shutil
+import tomllib
+from importlib.metadata import version
 
 import pytest
 
@@ -12,6 +14,13 @@ from .conftest import CORPUS_DIR
 def test_corpus_manifest_hashes_verify():
     manifest = load_corpus_manifest(CORPUS_DIR)
     assert len(manifest["documents"]) == 13
+
+
+def test_the_chunker_library_is_pinned_to_the_version_that_built_the_index():
+    """A newer docling-core splits the same corpus differently, so the frozen qrels would stop matching."""
+    project = tomllib.loads((CORPUS_DIR.parents[2] / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert f"docling-core=={version('docling-core')}" in project["dependencies"]
+    assert version("docling-core") == "2.99.0"
 
 
 def test_tampered_corpus_is_rejected(tmp_path):

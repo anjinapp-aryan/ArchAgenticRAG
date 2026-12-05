@@ -21,7 +21,7 @@ On Linux the file must be executable. If git prints "hook was ignored because it
 - a value assigned to a known provider variable such as `SAMBANOVA_API_KEY` or `CLOUDFLARE_API_TOKEN` (those two providers have no recognisable key shape, so the variable name is what identifies them);
 - the exact value of any secret-looking variable in your local `.env`, whatever the provider.
 
-`CLOUDFLARE_ACCOUNT_ID` is not treated as a secret. Placeholders (empty values, `your-key-here`, `<key>`, `${VAR}`) are allowed.
+`CLOUDFLARE_ACCOUNT_ID` is not treated as a secret. Placeholders (empty values, `your-key-here`, `<key>`, `${VAR}`) are allowed. The whole value has to read as a placeholder: a value that only starts with a word such as `test` or `your` is still treated as a secret.
 
 The message names the kind of secret and the file, never the text that matched.
 

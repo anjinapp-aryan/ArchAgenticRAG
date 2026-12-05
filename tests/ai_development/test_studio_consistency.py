@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,20 @@ def project_file_names() -> set[str]:
     for folder in ("src", "tests", "eval", "docs", ".claude", "data"):
         names |= {p.name for p in (ROOT / folder).rglob("*")}
     return names
+
+
+def local_only_paths() -> set[str]:
+    """Gitignored artifacts a doc may name although a fresh clone does not have them.
+
+    Only the run files recorded in the frozen register, and their run folders. Every other path must exist.
+    """
+    reg = json.loads((ROOT / "docs" / "ai-development" / "frozen-artifacts.json").read_text(encoding="utf-8"))
+    files = {name for name in reg["files"] if name.startswith("eval/results/")}
+    return files | {name.rsplit("/", 1)[0] for name in files}
+
+
+def reference_resolves(cand: str, local_only: set[str]) -> bool:
+    return (ROOT / cand).exists() or (ROOT / "src" / "archagenticrag" / cand).exists() or cand in local_only
 
 
 def test_the_layer_exists():
@@ -117,6 +132,7 @@ def test_always_loaded_context_stays_small_and_claude_md_imports_agents_md():
 def test_markdown_links_and_backticked_paths_exist():
     problems = []
     names = project_file_names()
+    local_only = local_only_paths()
     for path in ALL_TEXT:
         text = path.read_text(encoding="utf-8")
         for target in re.findall(r"\]\(([^)#\s]+)\)", text):
@@ -130,9 +146,28 @@ def test_markdown_links_and_backticked_paths_exist():
             cand = ref.rstrip("/")
             if "/" not in cand and cand in names:
                 continue  # bare file name used as shorthand, for example `resume_eval.py`
-            if not (ROOT / cand).exists() and not (ROOT / "src" / "archagenticrag" / cand).exists():
+            if not reference_resolves(cand, local_only):
                 problems.append(f"{rel(path)}: path not found `{ref}`")
     assert problems == []
+
+
+def test_only_registered_run_artifacts_may_be_absent_from_a_clone():
+    local_only = local_only_paths()
+    run_dirs = {name for name in local_only if name.count("/") == 2}
+    assert run_dirs, "the register names the baseline run"
+    for name in local_only:
+        assert name.startswith("eval/results/") and reference_resolves(name, local_only)
+        ignored = subprocess.run(["git", "check-ignore", "-q", "--no-index", f"{name}/x" if name in run_dirs else name], cwd=ROOT)
+        assert ignored.returncode == 0, f"{name} is not gitignored, so it must be tracked instead"
+    run_dir = sorted(run_dirs)[0]
+    for missing in (
+        f"{run_dir}-typo",
+        f"{run_dir}/not-a-run-file.json",
+        "eval/results/20990101T000000Z-unknown-run-00000000-000000",
+        "eval/configs/no-such-config.yaml",
+        "docs/ai-development/NO_SUCH_DOC.md",
+    ):
+        assert not reference_resolves(missing, local_only), missing
 
 
 def test_quoted_commands_flags_and_hook_actions_exist():

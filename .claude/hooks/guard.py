@@ -63,7 +63,8 @@ SECRET_VARIABLES = (
 # Spaces and tabs only between the name and the value: a newline must never let the next line be read as the value.
 ASSIGNED_SECRET = re.compile(r"(?<![A-Z0-9_])(" + "|".join(SECRET_VARIABLES) + r")[\"']?[ \t]*[:=][ \t]*[\"']?([A-Za-z0-9][A-Za-z0-9_./+=-]{19,})")
 GENERIC_ASSIGNMENT = re.compile(r"(?i)(?<![A-Za-z0-9])(?:api[_-]?key|secret|token|passwd|password)[\"']?[ \t]*[:=][ \t]*[\"']([A-Za-z0-9+/_=-]{32,})[\"']")
-PLACEHOLDER = re.compile(r"^(your|xxx|changeme|change-me|example|placeholder|dummy|fake|replace|test)", re.I)
+# The whole value must read as a placeholder: a real secret that merely starts with "test" or "your" is still a secret.
+PLACEHOLDER = re.compile(r"(?:x{3,}(?:[-_.]x+)*|<[^<>]*>|\$\{\w+\}|(?:your|changeme|change-me|example|placeholder|dummy|fake|replace|test)[a-z]{0,12}(?:[-_.][a-z]{1,15})*)\.*\Z", re.I)
 SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)")
 PIN_TRIGGERS = (
     "eval/configs/*.yaml",
@@ -211,7 +212,9 @@ def env_secrets() -> dict[str, str]:
             line = line[6:].lstrip()
         name, sep, value = line.partition("=")
         name = name.strip()
-        value = value.strip().strip("'\"")
+        value = value.strip()
+        quoted = re.match(r"""(["'])(.*?)\1""", value)
+        value = quoted.group(2) if quoted else re.split(r"\s+#", value, maxsplit=1)[0].strip("'\"")  # drop an inline comment
         if sep and SECRET_NAME.search(name) and len(value) >= 12 and not PLACEHOLDER.match(value):
             secrets[name] = value
     return secrets
