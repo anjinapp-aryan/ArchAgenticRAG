@@ -53,6 +53,8 @@ def make_tokens(seed: int = 7) -> dict[str, tuple[str, str]]:
         "AWS access key id": ("AWS access key id", "id " + "AK" + "IA" + r(16, UPPER)),
         "Private key": ("private key", "-----BEGIN " + "RSA PRIVATE" + " KEY-----"),
         "Generic assignment": ("secret-like literal assigned to a key, token or password", 'api_key = "' + r(20) + "9" + r(19) + '"'),
+        "Generic assignment (qdrant_api_key)": ("secret-like literal assigned to a key, token or password", 'qdrant_api_key = "' + r(20) + "9" + r(19) + '"'),
+        "Generic assignment (bearer_token)": ("secret-like literal assigned to a key, token or password", 'bearer_token = "' + r(20) + "9" + r(19) + '"'),
     }
 
 
@@ -121,6 +123,25 @@ def test_env_values_are_found_whatever_their_shape(tmp_path, monkeypatch):
     assert guard.find_secrets("see " + SHAPELESS) == []  # no format rule knows this value...
     findings = guard.scan_diff("+++ b/x.md\n+see " + SHAPELESS, guard.env_secrets())  # ...but the value check does
     assert findings == ["value of SAMBANOVA_API_KEY from .env appears in x.md"]
+
+
+def test_env_secrets_skips_comments_handles_export_and_skips_placeholders(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text(
+        "\n"
+        "# GROQ_API_KEY=" + SHAPELESS + "\n"
+        "   # indented SAMBANOVA_API_KEY=" + SHAPELESS + "\n"
+        'export PROVIDER_API_KEY="' + SHAPELESS + '"\n'
+        "OPENAI_API_KEY=your-openai-key-here\n"
+        "GEMINI_API_KEY=placeholder-gemini-value\n"
+        "LANGFUSE_SECRET_KEY='real-" + SHAPELESS + "'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(guard, "ENV_FILE", env)
+    assert guard.env_secrets() == {
+        "PROVIDER_API_KEY": SHAPELESS,
+        "LANGFUSE_SECRET_KEY": "real-" + SHAPELESS,
+    }
 
 
 def test_entropy_separates_a_secret_from_a_repeated_pattern():

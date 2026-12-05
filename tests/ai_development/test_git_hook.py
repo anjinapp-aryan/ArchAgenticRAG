@@ -82,10 +82,11 @@ def test_a_value_from_the_local_env_file_is_blocked_whatever_its_shape(repo):
 
 
 def test_it_fails_closed_when_the_scanner_itself_breaks(repo):
-    (repo / ".claude" / "hooks" / "guard.py").write_text("raise SystemExit(7)\n", encoding="utf-8")
+    (repo / ".claude" / "hooks" / "guard.py").write_text("import sys; sys.stderr.write('scanner crashed\\n'); raise SystemExit(7)\n", encoding="utf-8")
     (repo / "notes.md").write_text("harmless\n", encoding="utf-8")
     git(repo, "add", "notes.md")
-    assert commit(repo).returncode != 0
+    result = commit(repo)
+    assert result.returncode != 0 and "scanner crashed" in result.stderr
 
 
 def test_it_fails_closed_when_python_cannot_be_found(repo):

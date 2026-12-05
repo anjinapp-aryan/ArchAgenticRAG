@@ -55,7 +55,7 @@ Everything else inside the approved scope proceeds without asking. Which of thes
 | Check frozen artifacts | `python .claude/hooks/guard.py verify` |
 | Relevance labels for a collection | `.venv/Scripts/python eval/runners/build_qrels.py eval/configs/<cfg>.yaml` |
 
-If Docker or Qdrant is unavailable, integration and live are BLOCKED. `python -m archagenticrag.rag.ingest <cfg>` **deletes and recreates** its config's collection: run it only for a new collection. No linter, formatter or CI is configured; do not add one unasked. Files are LF (`.gitattributes`).
+If Docker or Qdrant is unavailable, integration and live are BLOCKED. `python -m archagenticrag.rag.ingest <cfg>` **deletes and recreates** its config's collection: run it only for a new collection. No linter or formatter is configured; do not add one unasked. Minimal CI runs in `.github/workflows/ci.yml`. Files are LF (`.gitattributes`).
 
 ## Where to look
 

@@ -410,3 +410,47 @@ def test_a_pytest_timeout_at_the_commit_gate_is_reported_not_swallowed(monkeypat
     monkeypatch.setattr(guard, "run_pytest", slow)
     findings = guard.checkpoint_test_failures(["AGENTS.md", "eval/configs/exp04-new.yaml"])
     assert len(findings) == 2 and all("did not finish in time" in f for f in findings)
+
+
+def test_commit_gate_preserves_secret_and_frozen_findings_when_pytest_times_out(monkeypatch):
+    monkeypatch.setattr(guard, "project_python", lambda: "python")
+    monkeypatch.setattr(guard, "secret_findings", lambda base, strict=False: ["Groq key appears in leak.txt"])
+    monkeypatch.setattr(guard, "load_register", lambda: REG)
+    monkeypatch.setattr(guard, "verify", lambda reg: [("MISMATCH", "eval/datasets/peps-v1/golden.json", "sha256 differs")])
+    monkeypatch.setattr(guard, "git", lambda *a, **k: "AGENTS.md\n")
+
+    def slow(args, timeout=85):
+        raise subprocess.TimeoutExpired(cmd="pytest", timeout=timeout)
+
+    monkeypatch.setattr(guard, "run_pytest", slow)
+    findings = guard.commit_findings(["-m", "msg"])
+    assert "Groq key appears in leak.txt" in findings
+    assert "frozen artifact changed: eval/datasets/peps-v1/golden.json (sha256 differs)" in findings
+    assert any("did not finish in time" in f for f in findings)
+
+
+def test_pre_bash_recognizes_git_exe(monkeypatch):
+    assert kind(guard.check_bash("git.exe push --force origin feat/x", REG)) == "deny"
+    assert kind(guard.check_bash("GIT.EXE push --force origin feat/x", REG)) == "deny"
+    assert kind(guard.check_bash(r'"C:\Program Files\Git\cmd\Git.exe" push --force origin feat/x', REG)) == "deny"
+    monkeypatch.setattr(guard, "commit_findings", lambda args: ["Groq key appears in a.py"])
+    assert kind(guard.check_bash("git.exe commit -m x", REG)) == "deny"
+    monkeypatch.setattr(guard, "commit_findings", lambda args: [])
+    assert guard.check_bash("git.exe commit -m x", REG) is None
+
+
+def test_checkpoint_test_failures_caps_timeout_within_pre_bash_budget(monkeypatch):
+    timeouts = []
+    monkeypatch.setattr(guard, "project_python", lambda: "python")
+    monkeypatch.setattr(guard, "run_pytest", lambda args, timeout=85: timeouts.append(timeout) or (0, ""))
+    assert guard.checkpoint_test_failures(["AGENTS.md", "eval/configs/exp04-new.yaml"]) == []
+    assert len(timeouts) == 2 and all(1 <= t <= 45 for t in timeouts)
+
+
+def test_cli_scan_staged_fails_closed_on_scanner_error(monkeypatch, capsys):
+    def boom(*args, **kwargs):
+        raise RuntimeError("git failed")
+
+    monkeypatch.setattr(guard, "secret_findings", boom)
+    assert guard.cli_scan_staged() == 2
+    assert "commit blocked" in capsys.readouterr().err

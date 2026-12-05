@@ -24,6 +24,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -61,7 +62,7 @@ SECRET_VARIABLES = (
 )  # fmt: skip
 # Spaces and tabs only between the name and the value: a newline must never let the next line be read as the value.
 ASSIGNED_SECRET = re.compile(r"(?<![A-Z0-9_])(" + "|".join(SECRET_VARIABLES) + r")[\"']?[ \t]*[:=][ \t]*[\"']?([A-Za-z0-9][A-Za-z0-9_./+=-]{19,})")
-GENERIC_ASSIGNMENT = re.compile(r"(?i)\b(?:api[_-]?key|secret|token|passwd|password)[\"']?[ \t]*[:=][ \t]*[\"']([A-Za-z0-9+/_=-]{32,})[\"']")
+GENERIC_ASSIGNMENT = re.compile(r"(?i)(?<![A-Za-z0-9])(?:api[_-]?key|secret|token|passwd|password)[\"']?[ \t]*[:=][ \t]*[\"']([A-Za-z0-9+/_=-]{32,})[\"']")
 PLACEHOLDER = re.compile(r"^(your|xxx|changeme|change-me|example|placeholder|dummy|fake|replace|test)", re.I)
 SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)")
 PIN_TRIGGERS = (
@@ -203,10 +204,16 @@ def env_secrets() -> dict[str, str]:
     if not ENV_FILE.exists():
         return secrets
     for line in ENV_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith(("export ", "export\t")):
+            line = line[6:].lstrip()
         name, sep, value = line.partition("=")
+        name = name.strip()
         value = value.strip().strip("'\"")
-        if sep and SECRET_NAME.search(name) and len(value) >= 12:
-            secrets[name.strip()] = value
+        if sep and SECRET_NAME.search(name) and len(value) >= 12 and not PLACEHOLDER.match(value):
+            secrets[name] = value
     return secrets
 
 
@@ -334,7 +341,7 @@ def git_parts(toks: list[str]) -> tuple[str, list[str]] | None:
     t = list(toks)
     while t and re.match(r"\w+=", t[0]):
         t.pop(0)
-    if not t or t[0] != "git":
+    if not t or t[0].rsplit("/", 1)[-1].lower() not in ("git", "git.exe"):
         return None
     i = 1
     while i < len(t) and t[i].startswith("-"):
@@ -460,7 +467,7 @@ def check_segment(seg: str, reg: dict, branch=current_branch, state=collection_s
 
 
 def check_bash(cmd: str, reg: dict, **kw):
-    if not re.search(r"git|ingest|eval/|data/|eval\\|data\\", cmd):
+    if not re.search(r"git|ingest|eval/|data/|eval\\|data\\", cmd, re.I):
         return None
     for seg in split_commands(cmd):
         d = check_segment(seg, reg, **kw)
@@ -537,17 +544,19 @@ def checkpoint_test_failures(names: list[str]) -> list[str]:
     """The cross-file and pin tests for the files in a commit: run once, when a commit is attempted."""
     if not project_python():
         return []
+    # Keep total checkpoint pytest runtime within .claude/settings.json's 60s PreToolUse hook timeout.
+    deadline = time.monotonic() + 40
     findings = []
     if any(matches(n, STUDIO_TRIGGERS) for n in names) and (ROOT / "tests" / "ai_development").exists():
         try:
-            rc, tail = run_pytest(["tests/ai_development"])
+            rc, tail = run_pytest(["tests/ai_development"], timeout=max(1, int(deadline - time.monotonic())))
             if rc not in (0, 5):
                 findings.append("AI-development tests fail: " + failed_names(tail))
         except subprocess.TimeoutExpired:
             findings.append("AI-development tests did not finish in time; run them by hand")
     if any(matches(n, PIN_TRIGGERS) for n in names):
         try:
-            rc, tail = run_pytest(PIN_TESTS)
+            rc, tail = run_pytest(PIN_TESTS, timeout=max(1, int(deadline - time.monotonic())))
             if rc not in (0, 5):
                 findings.append("fingerprint / config-diff pin tests fail: " + failed_names(tail))
         except subprocess.TimeoutExpired:
