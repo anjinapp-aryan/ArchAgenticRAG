@@ -175,11 +175,13 @@ jobs:
         ports:
           - 6333:6333
           - 6334:6334
-    env:
-      HF_HOME: ${{ runner.temp }}/hf-cache
-      FASTEMBED_CACHE_PATH: ${{ runner.temp }}/fastembed-cache
     steps:
       - uses: actions/checkout@v4
+
+      - name: Configure model cache paths
+        run: |
+          echo "HF_HOME=$RUNNER_TEMP/hf-cache" >> "$GITHUB_ENV"
+          echo "FASTEMBED_CACHE_PATH=$RUNNER_TEMP/fastembed-cache" >> "$GITHUB_ENV"
 
       - uses: astral-sh/setup-uv@v5
         with:
@@ -190,8 +192,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
-            ${{ env.HF_HOME }}
-            ${{ env.FASTEMBED_CACHE_PATH }}
+            ${{ runner.temp }}/hf-cache
+            ${{ runner.temp }}/fastembed-cache
           key: ${{ runner.os }}-fastembed-${{ hashFiles('pyproject.toml', 'eval/configs/baseline-basic-rag.yaml', 'eval/configs/exp02-hybrid-bm25.yaml', 'eval/configs/exp03-hybrid-rerank.yaml') }}
           restore-keys: |
             ${{ runner.os }}-fastembed-
