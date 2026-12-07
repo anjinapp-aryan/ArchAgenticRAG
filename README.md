@@ -13,6 +13,7 @@ A learning and portfolio project for Agentic RAG. The rule is to never reinvent 
 | 3.0 | Experiment lab infrastructure | Done, pending review: relevance labels, Recall@K / MRR / nDCG, `benchmark.py --all`, retrieval instrumentation, deferred judging, Langfuse tracing hook. [docs/PHASE-3.0-EXPERIMENT-LAB.md](docs/PHASE-3.0-EXPERIMENT-LAB.md) |
 | 02 | Hybrid retrieval | Retrieval-level WIN; answers not judged: [docs/EXPERIMENT-02-HYBRID-RETRIEVAL.md](docs/EXPERIMENT-02-HYBRID-RETRIEVAL.md) |
 | 03 | Hybrid + cross-encoder reranking | Retrieval-level REGRESSION against 02; answers not judged: [docs/EXPERIMENT-03-RERANKING.md](docs/EXPERIMENT-03-RERANKING.md) |
+| — | Retrieval sweep: many retrieval pipelines compared with no server or LLM | Done, pending review; screening only: [docs/RETRIEVAL-SWEEP.md](docs/RETRIEVAL-SWEEP.md), [docs/architecture/OSS_REUSE_DECISIONS.md](docs/architecture/OSS_REUSE_DECISIONS.md) |
 | — | Multi-provider free-tier fallback (opt-in) | Done, pending review: generator and judge provider pools, bounded retry, audited per-request provider identity. [docs/MULTI-PROVIDER-FALLBACK.md](docs/MULTI-PROVIDER-FALLBACK.md) |
 
 ## Layout

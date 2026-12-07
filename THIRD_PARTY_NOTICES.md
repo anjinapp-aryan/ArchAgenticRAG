@@ -55,6 +55,7 @@ Both projects are MIT licensed. Their notice is reproduced here:
 | ir-measures 0.4.3 | Apache-2.0 | Ranking metrics (Recall@K, MRR, nDCG) |
 | langchain-classic 1.0.8, langchain-text-splitters | MIT | `ContextualCompressionRetriever` (Experiment 03) |
 | pytrec-eval-terrier 0.5.11 | MIT | trec_eval backend of ir-measures |
+| scipy | BSD-3-Clause | Paired permutation test and FDR correction in retrieval sweeps |
 | pydantic, PyYAML | MIT | Config and schema validation |
 | python-dotenv | BSD-3-Clause | Loads `.env` |
 | fastapi, uvicorn, starlette | MIT / BSD-3-Clause | Simulator FastAPI HTTP bridge (`simulator-api/`) |

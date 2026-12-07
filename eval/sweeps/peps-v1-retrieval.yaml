@@ -1,0 +1,38 @@
+# Retrieval-only sweep over the PEP corpus (docs/RETRIEVAL-SWEEP.md). No LLM, no server.
+# The control is the base config unchanged (Experiment 01).
+sweep_version: 1
+name: peps-v1-retrieval
+base: eval/configs/baseline-basic-rag.yaml
+
+grid:
+  # dense: context size and chunk size
+  - retrieval.top_k: [4, 8]
+    chunking.max_tokens: [256, 480]
+  # MMR (control B2)
+  - retrieval.search_type: [mmr]
+    retrieval.fetch_k: [20]
+  # hybrid dense + BM25 (Experiment 02 and variants)
+  - retrieval.mode: [hybrid]
+    retrieval.sparse: [{provider: local, model: Qdrant/bm25, modifier: idf}]
+    retrieval.fusion: [rrf]
+    retrieval.top_k: [4, 8]
+    chunking.max_tokens: [256, 480]
+  # hybrid with deeper branches before fusion
+  - retrieval.mode: [hybrid]
+    retrieval.sparse: [{provider: local, model: Qdrant/bm25, modifier: idf}]
+    retrieval.fusion: [rrf]
+    retrieval.top_k: [4, 8]
+    retrieval.prefetch_k: [10, 20, 50]
+  # hybrid + cross-encoder (Experiment 03 and a second model)
+  - retrieval.mode: [hybrid]
+    retrieval.sparse: [{provider: local, model: Qdrant/bm25, modifier: idf}]
+    retrieval.fusion: [rrf]
+    retrieval.candidate_k: [20]
+    reranker:
+      - {provider: local, model: jinaai/jina-reranker-v1-tiny-en}
+      - {provider: local, model: Xenova/ms-marco-MiniLM-L-6-v2}
+
+reference_runs:
+  dense-k4-t480: eval/results/20261001T173531Z-baseline-basic-rag-63bf3b5f-6227d9
+  hybrid-k4-t480: eval/results/20261027T180058Z-exp02-hybrid-bm25-690aff0c-85de18
+  hybrid-k4-t480-cand20-jina-reranker-v1-tiny-en: eval/results/20261103T012127Z-exp03-hybrid-rerank-532e86f3-595026

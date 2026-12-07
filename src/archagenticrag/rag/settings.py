@@ -60,6 +60,8 @@ class RetrievalSettings(_Strict):
     top_k: int = Field(ge=1, le=50)  # chunks the generator receives
     # Experiment 03: candidates fetched before reranking down to top_k. Only with system.reranker.
     candidate_k: int | None = Field(default=None, ge=1, le=200)
+    # Hybrid only: depth of each branch before RRF, cut to top_k afterwards. None = top_k (Experiment 02).
+    prefetch_k: int | None = Field(default=None, ge=1, le=200)
     # "similarity" = dense top-k (the baseline). "mmr" = maximal marginal relevance, used only by
     # the Phase 3.1 control B2 (docs/PHASE-3.1-DESIGN.md).
     search_type: Literal["similarity", "mmr"] = "similarity"
@@ -87,8 +89,18 @@ class RetrievalSettings(_Strict):
             raise ValueError("fetch_k is only used with search_type 'mmr'")
         return self
 
+    @model_validator(mode="after")
+    def _prefetch_k_only_for_hybrid(self) -> RetrievalSettings:
+        if self.prefetch_k is None:
+            return self
+        if self.mode != "hybrid" or self.prefetch_k <= self.top_k:
+            raise ValueError("retrieval.prefetch_k needs mode 'hybrid' and prefetch_k > top_k")
+        if self.candidate_k is not None:
+            raise ValueError("retrieval.prefetch_k cannot be combined with candidate_k (the reranker's pool)")
+        return self
+
     def search_kwargs(self) -> dict[str, int]:
-        kwargs = {"k": self.candidate_k or self.top_k}
+        kwargs = {"k": self.candidate_k or self.prefetch_k or self.top_k}
         if self.search_type == "mmr":
             kwargs["fetch_k"] = self.fetch_k
         return kwargs
