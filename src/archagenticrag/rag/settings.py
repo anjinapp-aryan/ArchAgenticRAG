@@ -56,7 +56,11 @@ class RetrievalSettings(_Strict):
     # fused by Qdrant RRF to top_k (langchain-qdrant RetrievalMode.HYBRID).
     mode: Literal["dense", "hybrid"] = "dense"
     sparse: SparseSettings | None = None  # hybrid only
-    fusion: Literal["rrf"] | None = None  # hybrid only; Qdrant FusionQuery(Fusion.RRF)
+    # hybrid only. "rrf" = Qdrant FusionQuery(Fusion.RRF); "client_rrf" = rag.fusion, explicit tie order.
+    fusion: Literal["rrf", "client_rrf"] | None = None
+    dense_weight: float | None = Field(default=None, gt=0, lt=1)  # client_rrf only; None = 0.5
+    # Chunks before and after each retrieved chunk that are added to the context (rag.window).
+    neighbor_window: int | None = Field(default=None, ge=1, le=3)
     top_k: int = Field(ge=1, le=50)  # chunks the generator receives
     # Experiment 03: candidates fetched before reranking down to top_k. Only with system.reranker.
     candidate_k: int | None = Field(default=None, ge=1, le=200)
@@ -87,6 +91,12 @@ class RetrievalSettings(_Strict):
                 raise ValueError("search_type 'mmr' needs fetch_k >= top_k")
         elif self.fetch_k is not None:
             raise ValueError("fetch_k is only used with search_type 'mmr'")
+        return self
+
+    @model_validator(mode="after")
+    def _dense_weight_only_for_client_rrf(self) -> RetrievalSettings:
+        if self.dense_weight is not None and self.fusion != "client_rrf":
+            raise ValueError("retrieval.dense_weight is only used with fusion 'client_rrf'")
         return self
 
     @model_validator(mode="after")
@@ -136,6 +146,13 @@ class RAGSettings(_Strict):
     chunking: ChunkingSettings
     decomposition: DecompositionSettings | None = None  # Phase 3.1 graph only
     provider_strategy: ProviderStrategy | None = None  # generator provider pool; None = single provider
+
+    @model_validator(mode="after")
+    def _no_window_with_decomposition(self) -> RAGSettings:
+        # The merge caps the context, so the first query's neighbours would push out sub-question hits.
+        if self.decomposition is not None and self.retrieval.neighbor_window is not None:
+            raise ValueError("retrieval.neighbor_window is not supported with system.decomposition")
+        return self
 
     @model_validator(mode="after")
     def _candidate_k_only_with_reranker(self) -> RAGSettings:

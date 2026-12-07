@@ -1,0 +1,16 @@
+# Weighted fusion and neighbour window (docs/RETRIEVAL-SWEEP.md). Screening only, no LLM, no server.
+# Control: hybrid top 4 with the explicit tie order.
+sweep_version: 1
+name: peps-v1-fusion-window
+base: eval/configs/exp12-control-hybrid480.yaml
+grid:
+  - retrieval.dense_weight: [0.2, 0.35, 0.65, 0.8]
+  - retrieval.neighbor_window: [1, 2]
+  - retrieval.top_k: [2]
+    retrieval.neighbor_window: [1]
+  # the equal-context comparison for the windows: simply more chunks
+  - retrieval.top_k: [8, 12]
+  - chunking.max_tokens: [256]
+    retrieval.neighbor_window: [1]
+  - chunking.max_tokens: [256]
+    retrieval.top_k: [4, 8, 12]

@@ -1,7 +1,7 @@
 # ArchAgenticRAG — Development Status & Living Roadmap
 
 > **Last updated:** 2026-12-07
-> **Branch:** `feat/rag-simulator` (sweep work local, not pushed). PR #1 state was last checked on 2026-12-05 — do not merge without approval
+> **Branch:** `feat/rag-simulator` (sweep committed as `585bd2e`, not pushed; later work uncommitted). PR #1 state was last checked on 2026-12-05 — do not merge without approval
 > **Baseline fingerprint:** `63bf3b5f990cc9e5` (`guard.py verify`: `14 OK, 0 MISMATCH, 0 SKIPPED`)
 
 ---
@@ -11,19 +11,20 @@
 - **Active milestone:** **Milestone 1 (P0/P1)** — Repository audit, security/code consistency fixes, living roadmap creation, and Phase 3.1/Control interim retrieval analysis.
 - **Next eligible milestone:** **Milestone 2 (P1/P2)** — Completed Experiment 04 (Query Rewrite) prerequisite, reuse, and architecture audit ([EXPERIMENT-04-QUERY-REWRITE-AUDIT.md](../EXPERIMENT-04-QUERY-REWRITE-AUDIT.md): **DEFER now** until `05` retries and `02` judging decisions are resolved). Next safe offline design target when ready: **Phase 3.2 (Clarification for Category D `0/5`)** or **Experiment 06 (CRAG)** design audit.
 
-- **2026-12-07:** Retrieval sweep and optional `retrieval.prefetch_k` implemented ([RETRIEVAL-SWEEP.md](../RETRIEVAL-SWEEP.md)); OSS decisions recorded ([OSS_REUSE_DECISIONS.md](../architecture/OSS_REUSE_DECISIONS.md)). Retrieval screening can now run without Qdrant. Finding: about 0.03 of Experiment 02's evidence recall and MRR depends on how equal RRF scores are ordered.
+- **2026-12-07:** Retrieval sweep and optional `retrieval.prefetch_k` implemented ([RETRIEVAL-SWEEP.md](../RETRIEVAL-SWEEP.md)); OSS decisions recorded ([OSS_REUSE_DECISIONS.md](../architecture/OSS_REUSE_DECISIONS.md)). Retrieval screening can now run without Qdrant. Experiment 02's metrics depend on how equal RRF scores are ordered ([REPRODUCIBILITY-EXP02.md](../REPRODUCIBILITY-EXP02.md)).
+- **2026-12-07 (later):** `fusion: client_rrf`, `dense_weight` and `neighbor_window` added; Experiment 12 (256-token chunks) [INCONCLUSIVE](../EXPERIMENT-12-CHUNK-256.md); [consolidation analysis](../architecture/RETRIEVAL_CONSOLIDATION.md) written, no refactor.
 
 ### Major workstreams
 
 | # | Workstream | State |
 |---|---|---|
 | W1 | Evaluation backlog (retries for 05, 05-B1, 05-B2; judging) | Blocked: Qdrant server down; judging needs approval |
-| W2 | Retrieval optimization (sweep, fusion depth) | First version done; weighted RRF and neighbour window not started |
-| W3 | Pre-registered follow-up: 256-token chunks with hybrid retrieval | Not started: candidate from the sweep, needs approval |
+| W2 | Retrieval optimization (sweep, fusion depth) | Sweep, fusion depth, weighted fusion and neighbour window done; no gain shown beyond adding context |
+| W3 | Pre-registered follow-up: 256-token chunks with hybrid retrieval | Experiment 12 run in memory: INCONCLUSIVE |
 | W4 | Query transformation (rewrite, multi-query, HyDE) | Not started: needs LLM calls |
 | W5 | Corrective and adaptive RAG, clarification | Not started: needs LLM calls |
 | W6 | Hierarchical retrieval, GraphRAG, multimodal | Not started; GraphRAG indexing cost needs a decision |
-| W7 | Production engineering and observability | Not started; `simulator-api/` still has retrieval code separate from `src/` |
+| W7 | Production engineering and observability | Not started; consolidation analysed (GO WITH CONDITIONS), not implemented |
 
 ---
 
@@ -79,7 +80,7 @@
 
 ## 4. Test & Verification Status (Latest Observed)
 
-**2026-12-07:** offline `PASS` (444 passed; 22 deselected = `NOT RUN`); `simulator-api` tests `PASS` (4); integration `BLOCKED` (Docker engine not running); live `NOT RUN`; frozen artifacts `PASS` (14 OK). The entries below are from 2026-12-05.
+**2026-12-07:** offline `PASS` (461 passed; 22 deselected = `NOT RUN`); `simulator-api` tests `PASS` (4); integration `BLOCKED` (Docker engine not running: 4 passed, 14 skipped); live `NOT RUN`; frozen artifacts `PASS` (14 OK). The entries below are from 2026-12-05.
 
 - **Offline tests:** `PASS` (`418 passed, 0 failed, 0 skipped; 22 deselected = NOT RUN` via `$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH; .venv/Scripts/python -m pytest -q` with `BypassSandbox: true`; note on Windows, `asyncio` loopback sockets hang/fail inside network-isolated sandbox mode).
 - **Integration tests (`-m integration`):** `BLOCKED` (Qdrant unreachable at `http://localhost:6333`; `4 passed, 14 skipped, 422 deselected` — all 14 Qdrant-dependent tests skipped).

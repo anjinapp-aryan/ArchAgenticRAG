@@ -1,0 +1,6 @@
+# Experiment 12, retrieval tier (docs/EXPERIMENT-12-CHUNK-256.md). Pre-registered: do not add variants.
+sweep_version: 1
+name: exp12-chunk256
+base: eval/configs/exp12-control-hybrid480.yaml
+grid:
+  - chunking.max_tokens: [256]

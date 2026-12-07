@@ -44,6 +44,7 @@ PERMUTATIONS = 20_000
 ALPHA = 0.05
 BUDGET_SLACK = 1.10  # "same context budget" = at most 10% more characters than the control
 MAX_VARIANTS = 200
+WHOLE_LIST = 1000  # above any list: top_k <= 50, and a neighbour window adds at most 6 chunks per hit
 
 
 class SweepSpec(BaseModel):
@@ -94,6 +95,12 @@ def variant_label(settings: RAGSettings) -> str:
         parts.append(f"fetch{r.fetch_k}")
     if r.prefetch_k:
         parts.append(f"prefetch{r.prefetch_k}")
+    if r.fusion == "client_rrf":
+        parts.append("clientrrf")
+    if r.dense_weight is not None:
+        parts.append(f"w{r.dense_weight:g}")
+    if r.neighbor_window:
+        parts.append(f"window{r.neighbor_window}")
     if settings.reranker:
         parts.append(f"cand{r.candidate_k}-{settings.reranker.model.split('/')[-1]}")
     return "-".join(parts)
@@ -141,7 +148,7 @@ def evidence_recall(retrieved: list[str], evidence: list[dict[str, Any]]) -> flo
 
 def score(records: list[dict[str, Any]], qrels: dict[str, Any]) -> dict[str, dict[str, float]]:
     """Per-query METRICS for the items whose expected behaviour is to answer."""
-    ranking = run_ranking(records, qrels, cutoffs=(4, 50))  # 50 = the whole list (settings cap top_k at 50)
+    ranking = run_ranking(records, qrels, cutoffs=(4, WHOLE_LIST))
     by_id = {r["id"]: r for r in records}
     per_query = {}
     for qid, values in ranking["chunk"]["per_query"].items():
@@ -150,7 +157,7 @@ def score(records: list[dict[str, Any]], qrels: dict[str, Any]) -> dict[str, dic
             "evidence_recall": evidence_recall(retrieved, qrels["queries"][qid]["evidence"]),
             "mrr": values["mrr"],
             "ndcg@4": values["ndcg@4"],
-            "doc_recall": ranking["doc"]["per_query"][qid]["recall@50"],
+            "doc_recall": ranking["doc"]["per_query"][qid][f"recall@{WHOLE_LIST}"],
         }
     return per_query
 

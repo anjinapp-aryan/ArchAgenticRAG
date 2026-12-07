@@ -22,8 +22,8 @@ simulator audit; its RAGFlow and AutoRAG versions are now one release behind.
 | Retrieval pipeline optimization | COMPOSE | Existing settings, retrievers, qrels, ir-measures, SciPy; AutoRAG `legacy/autorag/evaluator.py` as design reference only | Implemented: `docs/RETRIEVAL-SWEEP.md` |
 | Deeper hybrid branches before fusion | ADAPT | langchain-qdrant sets both prefetch limits to `k`, so fetch deeper and truncate | Implemented: `retrieval.prefetch_k` |
 | Contextual chunk headers | REUSE | docling-core `contextualize()` plus the PEP title line | Already present before this audit |
-| Weighted or tuned RRF | REUSE | `qdrant-client` `Rrf(k, weights)` through `hybrid_fusion`; run-time behaviour unverified | Not started |
-| Neighbour window | ADAPT | Qdrant payload filter on `doc_id`, `chunk_index`; pattern in AutoRAG `prev_next_augmenter.py` | Not started |
+| Weighted RRF with an explicit tie order | REUSE | `langchain_classic` `EnsembleRetriever` (weighted RRF). Chosen over Qdrant `Rrf(k, weights)`, which leaves tie order to the store | Implemented: `fusion: client_rrf`, `dense_weight`; no benefit measured from weights |
+| Neighbour window | ADAPT | Qdrant `retrieve` by the deterministic point id; idea from Haystack `SentenceWindowRetriever` and AutoRAG `prev_next_augmenter.py`, no code taken | Implemented: `retrieval.neighbor_window` |
 | Parent / auto-merging retrieval | REFERENCE | Haystack `auto_merging_retriever.py`; needs a hierarchy and a new index | Not started |
 | Multi-query, HyDE | REUSE / COMPOSE | `langchain_classic` `MultiQueryRetriever`, `HypotheticalDocumentEmbedder`; add rank fusion before scoring | Not started: needs query-time LLM calls |
 | CRAG-style grading | COMPOSE | LangGraph nodes with a bounded retry budget | Not started: needs LLM calls |
