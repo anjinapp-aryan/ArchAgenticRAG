@@ -1,7 +1,8 @@
 "use client";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowDown, ArrowRight, ArrowUp, Minus, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, Minus, Sparkles } from "lucide-react";
+import { JINA_EXPERIMENTAL_NOTICE } from "../helpers";
 import type { BeforeAfterRanking } from "../types";
 
 export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
@@ -9,6 +10,7 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
   const demoted = data.comparisons.filter((c) => c.status === "demoted").length;
   const dropped = data.comparisons.filter((c) => c.status === "dropped").length;
   const added = data.comparisons.filter((c) => c.status === "new").length;
+  const isExperimentalJina = data.final_method.includes("jina-reranker-v1-tiny-en");
 
   return (
     <Card>
@@ -38,16 +40,23 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
           </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-2">
+      <CardContent className="space-y-3">
+        {isExperimentalJina && (
+          <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{JINA_EXPERIMENTAL_NOTICE}</span>
+          </div>
+        )}
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-xs">
             <thead className="bg-muted/60 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
               <tr>
-                <th className="px-3 py-2">Passage</th>
+                <th className="px-3 py-2">Passage & Selection Reason</th>
                 <th className="px-2 py-2 text-center">Before</th>
                 <th className="px-2 py-2 text-center">→</th>
                 <th className="px-2 py-2 text-center">After</th>
                 <th className="px-2 py-2 text-center">Delta</th>
+                <th className="px-2 py-2 text-right">Cand. Score</th>
                 <th className="px-3 py-2 text-right">
                   {data.final_method.includes("rerank") ? "Rerank Score" : "Final Score"}
                 </th>
@@ -65,7 +74,7 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
                         : "bg-muted/20 text-muted-foreground/75"
                     }
                   >
-                    <td className="px-3 py-2 max-w-[340px]">
+                    <td className="px-3 py-2 max-w-[340px]" title={row.why_selected || undefined}>
                       <div className="font-medium text-foreground truncate">
                         {row.doc_id}
                         {row.section ? ` › ${row.section}` : ""}
@@ -74,6 +83,11 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
                         </span>
                       </div>
                       <div className="truncate text-[11px] text-muted-foreground">{row.text_preview}</div>
+                      {row.why_selected && (
+                        <div className="mt-0.5 text-[10px] text-primary/80 leading-snug">
+                          {row.why_selected}
+                        </div>
+                      )}
                     </td>
                     <td className="px-2 py-2 text-center font-mono">
                       {row.candidate_rank !== null ? `#${row.candidate_rank}` : "—"}
@@ -111,7 +125,10 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right font-mono">
+                    <td className="px-2 py-2 text-right font-mono text-muted-foreground">
+                      {row.candidate_score !== null ? row.candidate_score.toFixed(4) : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono font-medium">
                       {row.final_score !== null ? row.final_score.toFixed(4) : "—"}
                     </td>
                   </tr>

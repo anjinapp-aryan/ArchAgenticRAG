@@ -204,6 +204,8 @@ def chat_model(
     *,
     strategy: Any = None,
     inner_transport: Any = None,
+    timeout: float | None = None,
+    max_retries: int | None = None,
 ):
     """A LangChain chat model for any preset provider (optionally behind the fallback transport)."""
     from langchain_openai import ChatOpenAI
@@ -214,8 +216,11 @@ def chat_model(
     fallback = _fallback(strategy)
     if fallback is None:
         base_url, api_key = resolve(provider)
+        retries = 6 if max_retries is None else max_retries
+        if timeout is not None:
+            kwargs["timeout"] = timeout
         # max_retries: the OpenAI SDK retries 429/5xx with exponential backoff (free tiers rate-limit hard).
-        return ChatOpenAI(model=model, base_url=base_url, api_key=api_key, max_retries=6, **kwargs)
+        return ChatOpenAI(model=model, base_url=base_url, api_key=api_key, max_retries=retries, **kwargs)
     import httpx
 
     from archagenticrag.provider_fallback import PLACEHOLDER_BASE_URL

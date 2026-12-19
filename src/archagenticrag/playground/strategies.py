@@ -88,6 +88,17 @@ STRATEGY_CATALOG: list[StrategyMeta] = [
             "Weak on exact keyword/identifier matches (no BM25).",
             "No reranking, query rewriting, or evidence sufficiency checks.",
         ],
+        advantages=[
+            "Lowest latency and minimal cost (single embedding + single LLM call).",
+            "Simple, reproducible control baseline matching Experiment 01.",
+            "Predictable execution path with zero hidden retries or query expansion.",
+        ],
+        limitations=[
+            "Misses exact identifiers, symbols, or rare keywords that dense vectors smooth over.",
+            "Cannot recover if the initial top-K dense search misses relevant passages.",
+            "No post-retrieval reranking, context compression, or sufficiency grading.",
+        ],
+        differs_from="Baseline control architecture: dense-only single-shot retrieval with no fusion, reranking, graph traversal, or agent loop.",
         steps=["Load & Chunk", "Dense Vector Search", "Format Context", "LLM Generate"],
         uses_existing_modules=[
             "archagenticrag.graphs.basic_rag",
@@ -98,18 +109,31 @@ STRATEGY_CATALOG: list[StrategyMeta] = [
     StrategyMeta(
         id="advanced",
         name="Advanced RAG",
-        tagline="Hybrid RRF → Cross-Encoder Rerank → Context Selection",
+        tagline="Hybrid RRF → Experimental Cross-Encoder Rerank → Context Selection",
         description=(
-            "Upgrades retrieval precision and recall by fusing dense vector search with BM25 lexical search "
-            "(explicit client RRF), fetching a larger candidate pool, reranking with a local cross-encoder "
-            "(FastEmbedRerank), and applying optional neighbor expansion or extractive compression."
+            "Fuses dense vector search with BM25 lexical search (explicit client RRF), fetches a larger "
+            "candidate pool, optionally reranks with a local cross-encoder (FastEmbedRerank), and applies "
+            "optional neighbor expansion or extractive compression. Note: jina-reranker-v1-tiny-en is "
+            "experimental — in Exp 03 it regressed vs Exp 02 hybrid without reranking (R@4 0.648 vs 0.680, "
+            "MRR 0.691 vs 0.761)."
         ),
-        when_to_use="Technical corpora with exact identifiers (PEP numbers, APIs, filenames) where top-K ordering matters.",
+        when_to_use="Technical corpora with exact identifiers (PEP numbers, APIs, filenames) where hybrid fusion and controlled rerank experiments matter.",
         trade_offs=[
-            "Better candidate recall and precision via hybrid + cross-encoder reranking.",
+            "Stronger candidate recall on exact terms via hybrid dense + BM25 RRF fusion.",
             "Still only 1 LLM call (local ONNX models run on CPU).",
-            "Slightly higher retrieval latency from sparse scoring + cross-encoder.",
+            "Experimental reranking (jina-reranker-v1-tiny-en) adds latency and regressed in Exp 03 (R@4 0.648 vs 0.680, MRR 0.691 vs 0.761).",
         ],
+        advantages=[
+            "Combines semantic dense similarity with exact-keyword BM25 via explicit client RRF.",
+            "Supports zero-LLM extractive context compression and neighbor window expansion.",
+            "Exposes full before/after ranking diffs to inspect whether reranking helped or hurt.",
+        ],
+        limitations=[
+            "jina-reranker-v1-tiny-en is experimental and does not universally improve ranking (Exp 03 regressed vs Exp 02 hybrid: R@4 0.648 vs 0.680, MRR 0.691 vs 0.761).",
+            "Higher retrieval latency from sparse BM25 scoring and cross-encoder inference.",
+            "Still single-pass: cannot rewrite or decompose queries when initial evidence is missing.",
+        ],
+        differs_from="Adds hybrid dense+BM25 RRF fusion, an optional experimental cross-encoder reranker, and context builders on top of Naive RAG.",
         steps=["Hybrid Dense+BM25 (RRF)", "Candidate Pool", "Cross-Encoder Rerank", "Context Compression", "LLM Generate"],
         uses_existing_modules=[
             "archagenticrag.graphs.basic_rag.make_retriever",
@@ -133,6 +157,17 @@ STRATEGY_CATALOG: list[StrategyMeta] = [
             "Query transforms (rewrite/decompose/HyDE) add extra LLM calls and latency.",
             "Combining incompatible choices (e.g., aggressive transform on simple queries) can dilute recall.",
         ],
+        advantages=[
+            "Swap individual stages independently for controlled one-variable experimentation.",
+            "Reuses existing repo modules (make_retriever, SubQuestions, FastEmbedRerank, NeighborWindow).",
+            "Emits compatibility warnings when selected stage combinations interact poorly.",
+        ],
+        limitations=[
+            "Query transforms (rewrite, decompose, HyDE) add extra LLM calls and latency.",
+            "Some combinations conflict (e.g., HyDE prose can dilute BM25 in hybrid RRF).",
+            "Static linear flow: does not inspect evidence sufficiency or retry dynamically.",
+        ],
+        differs_from="Generalizes Naive and Advanced RAG into independently selectable stage modules (query transform, retriever, reranker, context builder).",
         steps=["Query Transform", "Selected Retriever", "Optional Reranker", "Context Builder", "LLM Generate"],
         uses_existing_modules=[
             "archagenticrag.graphs.basic_rag.make_retriever",
@@ -156,6 +191,17 @@ STRATEGY_CATALOG: list[StrategyMeta] = [
             "One-time graph indexing cost (cached locally; heuristic extractor uses zero LLM calls).",
             "Lightweight NetworkX graph — not full community-summary Microsoft GraphRAG.",
         ],
+        advantages=[
+            "Surfaces explicit multi-hop entity relationships alongside supporting source chunks.",
+            "Caches extracted graphs on disk so repeat queries skip indexing cost.",
+            "Offers a zero-LLM heuristic extractor plus optional hybrid RRF backfill.",
+        ],
+        limitations=[
+            "Lightweight NetworkX entity graph without hierarchical community summaries.",
+            "Quality depends on entity extraction coverage and bounded max_chunks indexing.",
+            "LLM extraction adds upfront indexing calls and can miss implicit relations.",
+        ],
+        differs_from="Retrieves via entity matching and k-hop NetworkX graph traversal rather than relying solely on vector or lexical chunk similarity.",
         steps=["Build/Load Cached Graph", "Entity Matching", "K-Hop Traversal", "Gather Supporting Chunks", "LLM Generate"],
         uses_existing_modules=[
             "networkx.DiGraph",
@@ -179,6 +225,17 @@ STRATEGY_CATALOG: list[StrategyMeta] = [
             "Highest LLM call count and latency (bounded by max_iterations, max_llm_calls, and timeout).",
             "Over-rewriting or weak grader judgments can waste budget on simple lookups.",
         ],
+        advantages=[
+            "Can skip retrieval on pure chitchat and dynamically pick dense, MMR, or hybrid retrieval.",
+            "Self-corrects weak retrievals via evidence grading, rewriting, and bounded retries.",
+            "Includes loop detection, call-budget guards, and full step-by-step decision tracing.",
+        ],
+        limitations=[
+            "Highest LLM call count and end-to-end latency among all five architectures.",
+            "Requires structured-output reliability across analyze, select, grade, and rewrite nodes.",
+            "Unnecessary overhead on simple factual lookups that Naive or Hybrid RAG answer in one pass.",
+        ],
+        differs_from="Replaces fixed single-pass pipelines with a bounded cyclic LangGraph StateGraph that grades evidence and retries on gaps.",
         steps=["Analyze Question", "Select Strategy", "Retrieve", "Grade Evidence", "Rewrite & Retry (bounded)", "Generate Answer"],
         uses_existing_modules=[
             "langgraph.graph.StateGraph",
@@ -292,6 +349,33 @@ class AgentState(TypedDict, total=False):
     stopped_reason: str
 
 
+def validate_modular_config(req: PlaygroundRequest) -> list[str]:
+    """Return educational compatibility warnings for Modular RAG combinations (non-blocking)."""
+    mcfg = req.modular
+    warnings: list[str] = []
+    if mcfg.reranker != "none" and mcfg.candidate_k <= req.top_k:
+        warnings.append(
+            f"candidate_k ({mcfg.candidate_k}) <= top_k ({req.top_k}) with reranking enabled: "
+            f"candidate pool will be expanded automatically to {req.top_k + 1} so the reranker can reorder results."
+        )
+    if mcfg.query_transform == "hyde" and mcfg.retriever == "hybrid_rrf":
+        warnings.append(
+            "HyDE generates hypothetical prose optimized for dense vector matching and may dilute "
+            "exact-keyword BM25 scoring when paired with hybrid_rrf."
+        )
+    if mcfg.context_builder == "neighbor_window" and req.corpus_mode == "custom":
+        warnings.append(
+            "neighbor_window expands adjacent custom chunks (custom#000, custom#001, ...); "
+            "very short custom texts with only 1 chunk have no neighbors to add."
+        )
+    if mcfg.reranker != "none" and mcfg.query_transform == "decompose":
+        warnings.append(
+            "With decompose + reranker enabled, reranking runs per sub-question before merging; "
+            "the before/after rerank table is omitted when multiple sub-questions are produced."
+        )
+    return warnings
+
+
 def _approx_tokens(text: str) -> int:
     return max(0, len(text) // 4)
 
@@ -355,7 +439,7 @@ def _build_context_with_mode(
             return expanded, {str(d.metadata.get("chunk_id") or ""): len(d.page_content) for d in expanded}
         except Exception as exc:
             if warnings is not None:
-                warnings.append(f"NeighborWindow unavailable ({exc}); used standard context.")
+                warnings.append(f"NeighborWindow unavailable ({redact_secrets(exc)}); used standard context.")
     return docs, {str(d.metadata.get("chunk_id") or ""): len(d.page_content) for d in docs}
 
 
@@ -425,7 +509,7 @@ def _retrieve_with_optional_rerank(
         reranked = list(compressor.compress_documents(candidates, query))
         return candidates, reranked, candidate_method, f"rerank({reranker_model})"
     except Exception as exc:
-        warnings.append(f"Reranker {reranker_model!r} unavailable ({exc}); keeping un-reranked top-{top_k}.")
+        warnings.append(f"Reranker {reranker_model!r} unavailable ({redact_secrets(exc)}); keeping un-reranked top-{top_k}.")
         return candidates, candidates[:top_k], candidate_method, candidate_method
 
 
@@ -511,6 +595,7 @@ def run_strategy(
     retrieval_latency_ms = 0.0
     error_msg: str | None = None
     retrieval_mode_for_qrels: str | None = "dense"
+    graph_context_prefix = ""
     opened_readonly_clients: list[Any] = []
 
     def _open_store(**kwargs: Any):
@@ -625,7 +710,7 @@ def run_strategy(
                 retrieval_latency_ms = round((time.perf_counter() - t_r) * 1000, 2)
                 before_after = compute_rank_comparison(
                     candidates,
-                    final_docs,
+                    ranked_docs,
                     candidate_method=cand_method,
                     final_method=final_method,
                     original_lengths=original_lengths,
@@ -662,6 +747,7 @@ def run_strategy(
 
             elif req.strategy == "modular":
                 mcfg = req.modular
+                warnings.extend(validate_modular_config(req))
                 mode = "hybrid" if mcfg.retriever == "hybrid_rrf" else "dense"
                 retrieval_mode_for_qrels = mode
                 reranker_model = None if mcfg.reranker == "none" else mcfg.reranker
@@ -790,21 +876,36 @@ def run_strategy(
                 if reranker_model and len(effective_queries) == 1:
                     before_after = compute_rank_comparison(
                         candidates,
-                        final_docs,
+                        ranked_docs,
                         candidate_method=cand_method,
                         final_method=final_method,
                         original_lengths=original_lengths,
                     )
                 elif reranker_model and len(effective_queries) > 1:
-                    warnings.append(
-                        "Before/after rerank table is omitted for decomposed multi-query runs because merged ranks span multiple sub-queries."
-                    )
+                    pass  # Warning already emitted by validate_modular_config.
                 trace.append(
                     TraceEvent(
                         step="retrieve",
                         node=mcfg.retriever,
                         detail=f"Retrieved {len(ranked_docs)} chunks using {cand_method} (embed={embedding_model}).",
                         latency_ms=retrieval_latency_ms,
+                    )
+                )
+                rerank_failed = bool(reranker_model) and not final_method.startswith("rerank(")
+                trace.append(
+                    TraceEvent(
+                        step="rerank",
+                        node=reranker_model or "skip_rerank",
+                        status="fallback" if rerank_failed else ("completed" if reranker_model else "skipped"),
+                        detail=(
+                            f"Reranker {reranker_model} failed; kept un-reranked top-{len(ranked_docs)} ({final_method})."
+                            if rerank_failed
+                            else (
+                                f"Selected top-{len(ranked_docs)} via {final_method}."
+                                if reranker_model
+                                else "Reranking skipped (modular reranker set to 'none')."
+                            )
+                        ),
                     )
                 )
                 trace.append(
@@ -882,17 +983,32 @@ def run_strategy(
 
                 # Optional hybrid backfill if graph traversal found fewer than top_k chunks
                 if req.graph.hybrid_backfill and len(final_docs) < req.top_k and documents:
-                    _, store, dim, _ = _open_store(
-                        mode="hybrid",
-                        embedding_model=embedding_model,
-                        provider=provider_used,
-                        model=model_used,
-                        documents=documents,
-                        corpus_key=corpus_key,
-                        client=client,
-                        embeddings=embeddings,
-                        sparse_embeddings=sparse_embeddings,
-                    )
+                    if req.corpus_mode == "qdrant":
+                        # Keep backfill on the same demo PEP corpus used to extract the graph.
+                        _, store, dim, _ = get_or_build_memory_store(
+                            documents=documents,
+                            corpus_key=corpus_key,
+                            embedding_model=embedding_model,
+                            chunk_max_tokens=req.chunk_max_tokens,
+                            mode="hybrid",
+                            provider=provider_used,
+                            model=model_used,
+                            embeddings=embeddings,
+                            sparse_embeddings=sparse_embeddings,
+                            client=client,
+                        )
+                    else:
+                        _, store, dim, _ = _open_store(
+                            mode="hybrid",
+                            embedding_model=embedding_model,
+                            provider=provider_used,
+                            model=model_used,
+                            documents=documents,
+                            corpus_key=corpus_key,
+                            client=client,
+                            embeddings=embeddings,
+                            sparse_embeddings=sparse_embeddings,
+                        )
                     _, backfill_docs, _, _ = _retrieve_with_optional_rerank(
                         query=req.query,
                         store=store,
@@ -938,14 +1054,16 @@ def run_strategy(
                 )
 
                 # Include compact relationship facts alongside supporting passages
+                label_by_id = {n.id: n.label for n in graph_payload.nodes}
                 rel_lines = [
-                    f"- {e.source} --[{e.relation}]--> {e.target}"
+                    f"- {label_by_id.get(e.source, e.source)} --[{e.relation}]--> {label_by_id.get(e.target, e.target)}"
                     for e in graph_payload.edges
                     if e.traversed
                 ][:15]
                 graph_ctx = format_documents(final_docs)
                 if rel_lines:
-                    graph_ctx = "Graph Relationships:\n" + "\n".join(rel_lines) + "\n\nSupporting Passages:\n" + graph_ctx
+                    graph_context_prefix = "Graph Relationships:\n" + "\n".join(rel_lines) + "\n\nSupporting Passages:\n"
+                    graph_ctx = graph_context_prefix + graph_ctx
                 t_g = time.perf_counter()
                 answer, prompt_preview = _safe_generate(
                     llm,
@@ -1006,7 +1124,7 @@ def run_strategy(
                     except CallBudgetExceededError:
                         needs, intent, rationale = True, "lookup", "Call budget reached; defaulting to retrieval."
                     except Exception as exc:
-                        needs, intent, rationale = True, "lookup", f"Fallback to retrieval ({exc})."
+                        needs, intent, rationale = True, "lookup", f"Fallback to retrieval ({redact_secrets(exc)})."
                     agent_trace.append(
                         TraceEvent(
                             step="analyze",
@@ -1051,7 +1169,7 @@ def run_strategy(
                                 raise ValueError("non-structured output")
                             chosen, rationale = out.strategy, out.rationale
                         except CallBudgetExceededError:
-                            raise
+                            chosen, rationale = "hybrid_rrf", "Call budget reached during strategy selection; using hybrid_rrf."
                         except Exception as exc:
                             chosen, rationale = "hybrid_rrf", f"Defaulted to hybrid_rrf ({redact_secrets(exc)})."
                     agent_trace.append(
@@ -1134,7 +1252,7 @@ def run_strategy(
                     except CallBudgetExceededError:
                         sufficient, missing, score_val, rationale = True, "", 0.0, "Call budget reached; stopping retries."
                     except Exception as exc:
-                        sufficient, missing, score_val, rationale = True, "", 0.0, f"Grader unavailable ({exc}); proceeding."
+                        sufficient, missing, score_val, rationale = True, "", 0.0, f"Grader unavailable ({redact_secrets(exc)}); proceeding."
                     agent_trace.append(
                         TraceEvent(
                             step="grade_evidence",
@@ -1166,7 +1284,17 @@ def run_strategy(
                         new_q = out.rewritten_query.strip()
                         rationale = out.rationale
                     except CallBudgetExceededError:
-                        raise
+                        agent_trace.append(
+                            TraceEvent(
+                                step="rewrite_query",
+                                node="rewrite_query",
+                                iteration=it,
+                                status="skipped",
+                                decision="CALL_BUDGET",
+                                detail="Call budget reached during rewrite; generating from current evidence.",
+                            )
+                        )
+                        return {"is_sufficient": True, "stopped_reason": "call_budget"}
                     except Exception as exc:
                         agent_trace.append(
                             TraceEvent(
@@ -1243,7 +1371,20 @@ def run_strategy(
                             )
                         )
                         return "generate"
-                    if callback.calls >= max_calls - 1 or _timed_out():
+                    # Full retry cycle needs rewrite -> select -> grade -> generate (4 LLM calls).
+                    if callback.calls + 4 > max_calls:
+                        agent_trace.append(
+                            TraceEvent(
+                                step="loop_guard",
+                                node="loop_guard",
+                                iteration=state.get("iteration", 1),
+                                status="skipped",
+                                decision="CALL_BUDGET",
+                                detail=f"Remaining LLM call budget ({max_calls - callback.calls} left) cannot fund a full retry cycle; generating from current evidence.",
+                            )
+                        )
+                        return "generate"
+                    if _timed_out():
                         return "generate"
                     return "rewrite_query"
 
@@ -1296,7 +1437,8 @@ def run_strategy(
 
     chunk_results = docs_to_chunk_results(final_docs, default_method=retriever_mode, original_lengths=original_lengths)
     citations = build_citations(final_docs)
-    context_chars = sum(len(d.page_content) for d in final_docs)
+    full_context_text = graph_context_prefix + "".join(d.page_content for d in final_docs)
+    context_chars = len(full_context_text)
     metrics = score_retrieval_if_available(
         query=req.query,
         documents=final_docs,
@@ -1305,6 +1447,8 @@ def run_strategy(
         retrieval_mode=retrieval_mode_for_qrels,
         chunk_max_tokens=req.chunk_max_tokens,
         embedding_model=embedding_model,
+        corpus_doc_ids=req.corpus_doc_ids,
+        qdrant_collection=req.qdrant_collection,
     )
     usage = build_usage_summary(
         callback,
@@ -1324,7 +1468,7 @@ def run_strategy(
         citations=citations,
         retrieved_chunks=chunk_results,
         context_chars=context_chars,
-        context_tokens_approx=_approx_tokens("".join(d.page_content for d in final_docs)),
+        context_tokens_approx=_approx_tokens(full_context_text),
         corpus_label=corpus_label,
         corpus_chunk_count=len(documents),
         embedding_model=embedding_model,
@@ -1435,6 +1579,8 @@ def compare_strategies(
                 mrr=res.metrics.mrr,
                 ndcg_at_k=res.metrics.ndcg_at_k,
                 doc_recall_at_k=res.metrics.doc_recall_at_k,
+                doc_mrr=res.metrics.doc_mrr,
+                doc_ndcg_at_k=res.metrics.doc_ndcg_at_k,
                 metrics_available=res.metrics.available,
             )
         )

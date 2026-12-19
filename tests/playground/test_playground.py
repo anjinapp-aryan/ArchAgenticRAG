@@ -512,7 +512,7 @@ def test_qrels_scoring_uses_ir_measures_when_golden_matches():
         query=item.question,
         documents=docs,
         top_k=4,
-        corpus_mode="demo_peps",
+        corpus_mode="all_peps",
         retrieval_mode="dense",
         chunk_max_tokens=480,
     )
@@ -525,7 +525,7 @@ def test_qrels_scoring_uses_ir_measures_when_golden_matches():
         query=item.question,
         documents=docs,
         top_k=4,
-        corpus_mode="demo_peps",
+        corpus_mode="all_peps",
         retrieval_mode="dense",
         chunk_max_tokens=128,
     )
@@ -666,3 +666,398 @@ def test_fastapi_endpoints_offline(monkeypatch, tmp_path):
     )
     assert c_ok.status_code == 200, c_ok.text
     assert len(c_ok.json()["rows"]) == 2
+
+
+# ── Polish & Metadata Regression Tests ────────────────────────────────────────
+
+def test_strategy_catalog_educational_fields_complete():
+    from archagenticrag.playground.strategies import STRATEGY_CATALOG
+
+    assert len(STRATEGY_CATALOG) == 5
+    for meta in STRATEGY_CATALOG:
+        assert meta.advantages and all(a.strip() for a in meta.advantages)
+        assert meta.limitations and all(lim.strip() for lim in meta.limitations)
+        assert meta.differs_from.strip()
+        assert meta.steps and all(s.strip() for s in meta.steps)
+        assert meta.uses_existing_modules and all(m.strip() for m in meta.uses_existing_modules)
+
+
+def test_supported_reranker_models_labels_jina_experimental():
+    from archagenticrag.playground.corpus import SUPPORTED_RERANKER_MODELS
+
+    jina = next(m for m in SUPPORTED_RERANKER_MODELS if m["id"] == "jinaai/jina-reranker-v1-tiny-en")
+    assert "Experimental" in jina["label"]
+    assert "Exp 03" in jina["label"]
+    assert "0.648" in jina["label"] and "0.680" in jina["label"]
+
+
+def test_validate_modular_config_warnings():
+    from archagenticrag.playground.strategies import validate_modular_config
+
+    req = _base_req(
+        "modular",
+        top_k=4,
+        corpus_mode="custom",
+        modular={
+            "retriever": "hybrid_rrf",
+            "query_transform": "hyde",
+            "reranker": "jinaai/jina-reranker-v1-tiny-en",
+            "context_builder": "neighbor_window",
+            "candidate_k": 4,
+        },
+    )
+    w = validate_modular_config(req)
+    joined = " | ".join(w).lower()
+    assert "expanded automatically to 5" in joined
+    assert "hyde" in joined and "bm25" in joined
+    assert "neighbor_window" in joined and "custom" in joined
+
+    req_decomp = _base_req(
+        "modular",
+        top_k=3,
+        modular={
+            "retriever": "dense",
+            "query_transform": "decompose",
+            "reranker": "jinaai/jina-reranker-v1-tiny-en",
+            "candidate_k": 8,
+        },
+    )
+    w_decomp = validate_modular_config(req_decomp)
+    assert any("per sub-question" in msg and "omitted" in msg for msg in w_decomp)
+
+
+def test_modular_run_without_reranker_emits_skipped_rerank_event():
+    res = run_strategy(
+        _base_req(
+            "modular",
+            modular={
+                "retriever": "dense",
+                "query_transform": "none",
+                "reranker": "none",
+                "context_builder": "standard",
+            },
+        ),
+        llm=_FakeLLM(),
+        embeddings=_FakeEmbeddings(),
+    )
+    assert res.error is None
+    rerank_events = [t for t in res.trace if t.step == "rerank"]
+    assert len(rerank_events) == 1
+    assert rerank_events[0].node == "skip_rerank"
+    assert rerank_events[0].status == "skipped"
+
+
+def test_compute_rank_comparison_populates_why_selected():
+    cand = [
+        Document(page_content="A", metadata={"chunk_id": "a#0", "doc_id": "a"}),
+        Document(page_content="B", metadata={"chunk_id": "b#0", "doc_id": "b"}),
+        Document(page_content="C", metadata={"chunk_id": "c#0", "doc_id": "c"}),
+        Document(page_content="E", metadata={"chunk_id": "e#0", "doc_id": "e"}),
+    ]
+    final = [
+        Document(page_content="A", metadata={"chunk_id": "a#0", "doc_id": "a", "relevance_score": 0.95}),
+        Document(page_content="C", metadata={"chunk_id": "c#0", "doc_id": "c", "relevance_score": 0.85}),
+        Document(page_content="B", metadata={"chunk_id": "b#0", "doc_id": "b", "relevance_score": 0.70}),
+        Document(page_content="D", metadata={"chunk_id": "d#0", "doc_id": "d", "neighbor_of": "b#0"}),
+    ]
+    ba = compute_rank_comparison(cand, final, candidate_method="hybrid", final_method="rerank(test)")
+    by_id = {c.chunk_id: c for c in ba.comparisons}
+
+    assert by_id["a#0"].status == "unchanged"
+    assert by_id["a#0"].why_selected == "Kept at rank #1 by rerank(test)"
+
+    assert by_id["c#0"].status == "promoted"
+    assert by_id["c#0"].why_selected == "Promoted +1 by rerank(test) (cand #3 → #2)"
+
+    assert by_id["b#0"].status == "demoted"
+    assert by_id["b#0"].why_selected == "Moved -1 by rerank(test), kept in top-K (cand #2 → #3)"
+
+    assert by_id["e#0"].status == "dropped"
+    assert by_id["e#0"].why_selected == "Cut below top-K after rerank(test) (was cand #4)"
+
+    assert by_id["d#0"].status == "new"
+    assert by_id["d#0"].why_selected == "Added during context step (not in initial candidate pool)"
+
+
+def test_agentic_config_max_llm_calls_bounds():
+    from pydantic import ValidationError
+    from archagenticrag.playground.schemas import AgenticConfig
+
+    with pytest.raises(ValidationError):
+        AgenticConfig(max_llm_calls=3)
+
+    cfg = AgenticConfig(max_llm_calls=4)
+    assert cfg.max_llm_calls == 4
+
+
+def test_compare_response_rows_include_doc_mrr_and_doc_ndcg(tmp_path):
+    req = CompareRequest(
+        query="What file does PEP 518 specify for build-system requirements?",
+        strategies=["naive"],
+        corpus_mode="custom",
+        document_text=SAMPLE_CORPUS,
+        chunk_max_tokens=120,
+        top_k=3,
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    comp = compare_strategies(
+        req,
+        llm=_FakeLLM(),
+        embeddings=_FakeEmbeddings(),
+        graph_cache_dir=tmp_path,
+    )
+    row_dump = comp.rows[0].model_dump()
+    assert "doc_mrr" in row_dump
+    assert "doc_ndcg_at_k" in row_dump
+    assert comp.rows[0].doc_mrr == comp.results[0].metrics.doc_mrr
+    assert comp.rows[0].doc_ndcg_at_k == comp.results[0].metrics.doc_ndcg_at_k
+
+
+def test_modular_rerank_failure_emits_fallback_status(tmp_path, monkeypatch):
+    import archagenticrag.playground.strategies as strategies_mod
+    from archagenticrag.playground.schemas import ModularConfig
+
+    def _boom(_model_name):
+        raise RuntimeError("reranker unavailable")
+
+    monkeypatch.setattr(strategies_mod, "get_cached_reranker", _boom)
+    req = PlaygroundRequest(
+        query="What file does PEP 518 specify?",
+        strategy="modular",
+        corpus_mode="custom",
+        document_text=SAMPLE_CORPUS,
+        chunk_max_tokens=120,
+        top_k=2,
+        provider="groq",
+        model="openai/gpt-oss-120b",
+        modular=ModularConfig(retriever="dense", query_transform="none", reranker="jinaai/jina-reranker-v1-tiny-en", context_builder="standard"),
+    )
+    res = run_strategy(
+        req,
+        llm=_FakeLLM(),
+        embeddings=_FakeEmbeddings(),
+        graph_cache_dir=tmp_path,
+    )
+    rerank_ev = next(ev for ev in res.trace if ev.step == "rerank")
+    assert rerank_ev.status == "fallback"
+    assert "failed" in rerank_ev.detail.lower()
+
+
+def test_compare_propagates_non_null_doc_mrr_and_doc_ndcg(tmp_path, monkeypatch):
+    import archagenticrag.playground.strategies as strategies_mod
+    from archagenticrag.playground.schemas import RetrievalMetrics
+
+    monkeypatch.setattr(
+        strategies_mod,
+        "score_retrieval_if_available",
+        lambda **kwargs: RetrievalMetrics(
+            available=True,
+            k=kwargs["top_k"],
+            recall_at_k=0.75,
+            mrr=0.8,
+            ndcg_at_k=0.7,
+            doc_recall_at_k=1.0,
+            doc_mrr=0.9,
+            doc_ndcg_at_k=0.85,
+        ),
+    )
+    req = CompareRequest(
+        query="What file does PEP 518 specify?",
+        strategies=["naive"],
+        corpus_mode="custom",
+        document_text=SAMPLE_CORPUS,
+        chunk_max_tokens=120,
+        top_k=3,
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    comp = compare_strategies(
+        req,
+        llm=_FakeLLM(),
+        embeddings=_FakeEmbeddings(),
+        graph_cache_dir=tmp_path,
+    )
+    assert comp.rows[0].doc_mrr == 0.9
+    assert comp.rows[0].doc_ndcg_at_k == 0.85
+
+
+def test_single_provider_timeout_and_retry_applied_at_construction(monkeypatch):
+    from archagenticrag.playground.providers import build_playground_llm
+
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_" + "unit_test_dummy_1234567890")
+    llm, fallback_active = build_playground_llm(
+        provider="groq",
+        model="openai/gpt-oss-120b",
+        timeout_s=17.0,
+        enable_fallback=False,
+    )
+    assert fallback_active is False
+    assert llm.root_client.timeout == 17.0
+    assert llm.root_client.max_retries == 2
+
+
+def test_redact_secrets_scrubs_new_prefixes_and_env_values(monkeypatch):
+    from archagenticrag.playground.providers import redact_secrets
+
+    env_secret = "sambanova-dummy-" + "9988776655"
+    monkeypatch.setenv("CUSTOM_PROVIDER_TOKEN", env_secret)
+    xai_tok = "xai-" + "1234567890abcdef"
+    csk_tok = "csk-" + "1234567890abcdef"
+    or_tok = "sk-or-" + "v1-" + "1234567890abcdef"
+    raw = f"{xai_tok} {csk_tok} {or_tok} {env_secret}"
+    scrubbed = redact_secrets(raw)
+    assert xai_tok not in scrubbed
+    assert csk_tok not in scrubbed
+    assert or_tok not in scrubbed
+    assert env_secret not in scrubbed
+    assert "[REDACTED]" in scrubbed
+
+
+def test_qrels_scoring_rejects_partial_corpora_and_mismatched_qdrant():
+    from archagenticrag.playground.corpus import score_retrieval_if_available
+
+    res_demo = score_retrieval_if_available(
+        query="What file does PEP 518 specify?",
+        documents=[],
+        top_k=4,
+        corpus_mode="demo_peps",
+        retrieval_mode="dense",
+        chunk_max_tokens=480,
+    )
+    assert res_demo.available is False
+    assert "demo" in (res_demo.reason or "").lower()
+
+    res_subset = score_retrieval_if_available(
+        query="What file does PEP 518 specify?",
+        documents=[],
+        top_k=4,
+        corpus_mode="all_peps",
+        retrieval_mode="dense",
+        chunk_max_tokens=480,
+        corpus_doc_ids=["pep-0518"],
+    )
+    assert res_subset.available is False
+    assert "subset" in (res_subset.reason or "").lower()
+
+    res_qdrant = score_retrieval_if_available(
+        query="What file does PEP 518 specify?",
+        documents=[],
+        top_k=4,
+        corpus_mode="qdrant",
+        retrieval_mode="hybrid",
+        chunk_max_tokens=480,
+        qdrant_collection="some_other_collection",
+    )
+    assert res_qdrant.available is False
+    assert "does not match" in (res_qdrant.reason or "").lower()
+
+
+def test_graph_qdrant_backfill_stays_on_in_memory_demo_corpus(tmp_path, monkeypatch):
+    import archagenticrag.playground.strategies as strategies_mod
+    from archagenticrag.playground.schemas import GraphConfig
+
+    def _forbid_qdrant(**kwargs):
+        raise AssertionError("open_qdrant_readonly must not be called for Graph hybrid backfill")
+
+    monkeypatch.setattr(strategies_mod, "open_qdrant_readonly", _forbid_qdrant)
+    req = PlaygroundRequest(
+        query="What file does PEP 518 specify?",
+        strategy="graph",
+        corpus_mode="qdrant",
+        qdrant_collection="peps_v1_bge_small_docling_480",
+        chunk_max_tokens=480,
+        top_k=3,
+        provider="groq",
+        model="openai/gpt-oss-120b",
+        graph=GraphConfig(extractor="heuristic", hybrid_backfill=True, max_chunks=2, hops=1),
+    )
+    res = run_strategy(
+        req,
+        llm=_FakeLLM(),
+        embeddings=_FakeEmbeddings(),
+        sparse_embeddings=_FakeSparseEmbeddings(),
+        graph_cache_dir=tmp_path,
+    )
+    assert res.error is None
+    assert res.context_chars >= sum(len(c.text) for c in res.retrieved_chunks)
+
+
+def test_graph_context_chars_include_relationship_block_with_labels(tmp_path):
+    from archagenticrag.playground.schemas import GraphConfig
+
+    req = PlaygroundRequest(
+        query="How does PEP 518 relate to pyproject.toml?",
+        strategy="graph",
+        corpus_mode="custom",
+        document_text=SAMPLE_CORPUS,
+        chunk_max_tokens=120,
+        top_k=3,
+        provider="groq",
+        model="openai/gpt-oss-120b",
+        graph=GraphConfig(extractor="heuristic", hybrid_backfill=True, max_chunks=4, hops=2),
+    )
+    res = run_strategy(
+        req,
+        llm=_FakeLLM(),
+        embeddings=_FakeEmbeddings(),
+        sparse_embeddings=_FakeSparseEmbeddings(),
+        graph_cache_dir=tmp_path,
+    )
+    assert res.error is None
+    if "Graph Relationships:" in res.prompt_preview:
+        assert res.context_chars > sum(len(c.text) for c in res.retrieved_chunks)
+
+
+def test_docs_to_chunk_results_uses_content_hash_fallback_id():
+    from langchain_core.documents import Document
+    from archagenticrag.playground.components import docs_to_chunk_results
+
+    d_a = Document(page_content="Unique alpha passage")
+    d_b = Document(page_content="Unique beta passage")
+    first = docs_to_chunk_results([d_a, d_b])
+    reversed_res = docs_to_chunk_results([d_b, d_a])
+    assert first[0].chunk_id == reversed_res[1].chunk_id
+    assert first[1].chunk_id == reversed_res[0].chunk_id
+    assert first[0].chunk_id != first[1].chunk_id
+
+
+def test_agentic_stops_before_unaffordable_retry(tmp_path):
+    from archagenticrag.playground.schemas import AgenticConfig
+
+    class _CountingInsufficientLLM(_FakeLLM):
+        def with_structured_output(self, schema):
+            base = super().with_structured_output(schema)
+
+            def _run(inp, config=None):
+                mgr = (config or {}).get("callbacks")
+                handlers = mgr if isinstance(mgr, list) else (getattr(mgr, "handlers", None) or [])
+                for cb in handlers:
+                    if hasattr(cb, "on_llm_start") and hasattr(cb, "max_calls"):
+                        cb.on_llm_start({}, [])
+                return base.invoke(inp, config=config)
+
+            return RunnableLambda(_run)
+
+    req = PlaygroundRequest(
+        query="Explain PEP 518 build-system requirements.",
+        strategy="agentic",
+        corpus_mode="custom",
+        document_text=SAMPLE_CORPUS,
+        chunk_max_tokens=120,
+        top_k=2,
+        provider="groq",
+        model="openai/gpt-oss-120b",
+        agentic=AgenticConfig(max_iterations=3, max_llm_calls=4, timeout_s=30.0),
+    )
+    res = run_strategy(
+        req,
+        llm=_CountingInsufficientLLM(grade_seq=[False, False, False]),
+        embeddings=_FakeEmbeddings(),
+        sparse_embeddings=_FakeSparseEmbeddings(),
+        graph_cache_dir=tmp_path,
+    )
+    assert res.error is None
+    assert any(ev.step == "grade_evidence" and ev.decision == "INSUFFICIENT" for ev in res.trace)
+    assert any(ev.step == "loop_guard" and ev.decision == "CALL_BUDGET" for ev in res.trace)
+    assert not any(ev.step == "rewrite_query" for ev in res.trace)

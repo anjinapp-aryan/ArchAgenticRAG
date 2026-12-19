@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { getSimulatorApiUrl } from "@/lib/llm";
+import {
+  upstreamErrorDetail,
+  upstreamErrorStatus,
+} from "@/app/playground/helpers";
 
 export async function GET() {
   try {
@@ -12,10 +16,10 @@ export async function GET() {
       status: upstream.status,
       headers: { "Content-Type": upstream.headers.get("content-type") || "application/json" },
     });
-  } catch {
+  } catch (err) {
     return NextResponse.json(
-      { detail: "Playground API is unreachable or timed out." },
-      { status: 502 }
+      { detail: upstreamErrorDetail(err, "Playground API") },
+      { status: upstreamErrorStatus(err) }
     );
   }
 }

@@ -2,6 +2,7 @@
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AlertTriangle, CheckCircle2, Clock, GitBranch, RotateCw, ShieldAlert, SkipForward } from "lucide-react";
+import { countRetrievalAttempts } from "../helpers";
 import type { TraceEvent } from "../types";
 
 export function AgentTracePanel({
@@ -16,6 +17,7 @@ export function AgentTracePanel({
   maxLlmCalls?: number;
 }) {
   const iterations = Math.max(1, ...trace.map((t) => t.iteration || 0));
+  const retrievalAttempts = countRetrievalAttempts(trace);
   const maxLatency = Math.max(1, ...trace.map((t) => t.latency_ms || 0));
 
   return (
@@ -36,6 +38,9 @@ export function AgentTracePanel({
               Iterations: {iterations}{maxIterations ? ` / ${maxIterations}` : ""}
             </span>
             <span className="rounded-full border bg-muted/50 px-2.5 py-0.5">
+              Retrieval Attempts: {retrievalAttempts}
+            </span>
+            <span className="rounded-full border bg-muted/50 px-2.5 py-0.5">
               LLM Calls: {llmCalls}{maxLlmCalls ? ` / ${maxLlmCalls}` : ""}
             </span>
           </div>
@@ -49,7 +54,7 @@ export function AgentTracePanel({
                 ? AlertTriangle
                 : ev.status === "retried"
                 ? RotateCw
-                : ev.status === "skipped"
+                : ev.status === "skipped" || ev.status === "fallback"
                 ? SkipForward
                 : ev.step === "loop_guard"
                 ? ShieldAlert
@@ -60,7 +65,7 @@ export function AgentTracePanel({
                 ? "text-red-500"
                 : ev.status === "retried"
                 ? "text-blue-500"
-                : ev.status === "skipped"
+                : ev.status === "skipped" || ev.status === "fallback"
                 ? "text-amber-500"
                 : "text-emerald-500";
 

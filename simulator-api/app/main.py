@@ -26,9 +26,9 @@ _CORS_ORIGINS = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
 )
 
 
@@ -51,7 +51,7 @@ def simulate(req: SimulateRequest) -> SimulateResponse:
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Simulation failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Simulation failed due to an internal error.") from exc
 
 
 def get_app() -> FastAPI:

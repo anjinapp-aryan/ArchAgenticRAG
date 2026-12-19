@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { getSimulatorApiUrl } from "@/lib/llm";
+import {
+  upstreamErrorDetail,
+  upstreamErrorStatus,
+} from "@/app/playground/helpers";
 
 export async function POST(req: Request) {
   let payload: unknown;
@@ -13,17 +17,17 @@ export async function POST(req: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(190_000),
+      signal: AbortSignal.timeout(300_000),
     });
     const text = await upstream.text();
     return new NextResponse(text, {
       status: upstream.status,
       headers: { "Content-Type": upstream.headers.get("content-type") || "application/json" },
     });
-  } catch {
+  } catch (err) {
     return NextResponse.json(
-      { detail: "Playground API is unreachable or timed out." },
-      { status: 502 }
+      { detail: upstreamErrorDetail(err, "Playground API") },
+      { status: upstreamErrorStatus(err) }
     );
   }
 }

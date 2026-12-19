@@ -52,21 +52,30 @@ _MODEL_ENV: dict[str, tuple[str, list[str], bool]] = {
 _SECRET_PATTERNS = (
     re.compile(r"\b(gsk_[A-Za-z0-9_-]{8,})"),
     re.compile(r"\b(AIza[0-9A-Za-z_-]{12,})"),
+    re.compile(r"\b(sk-or-v1-[A-Za-z0-9_-]{12,})"),
+    re.compile(r"\b(sk-ant-[A-Za-z0-9_-]{12,})"),
     re.compile(r"\b(sk-[A-Za-z0-9_-]{12,})"),
     re.compile(r"\b(nvapi-[A-Za-z0-9_-]{12,})"),
+    re.compile(r"\b(xai-[A-Za-z0-9_-]{12,})"),
+    re.compile(r"\b(csk-[A-Za-z0-9_-]{12,})"),
     re.compile(r"(Bearer\s+)[A-Za-z0-9._-]+", re.IGNORECASE),
     re.compile(r"([?&](?:api[_-]?key|key|token)=)[^&\s'\"]+", re.IGNORECASE),
 )
 
+_SECRET_ENV_RE = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD)$", re.IGNORECASE)
+
 
 def redact_secrets(text: Any, max_len: int = 320) -> str:
-    """Scrub likely API tokens/keys from error strings before returning them to callers."""
+    """Scrub likely API tokens/keys and configured secret env values from error strings."""
     s = str(text or "")
     for pat in _SECRET_PATTERNS:
         if pat.groups >= 1 and ("Bearer" in pat.pattern or "api" in pat.pattern):
             s = pat.sub(r"\1[REDACTED]", s)
         else:
             s = pat.sub("[REDACTED]", s)
+    for env_name, env_val in os.environ.items():
+        if _SECRET_ENV_RE.search(env_name) and env_val and len(env_val) >= 8 and env_val in s:
+            s = s.replace(env_val, "[REDACTED]")
     if len(s) > max_len:
         s = s[: max_len - 3] + "..."
     return s
@@ -286,12 +295,9 @@ def build_playground_llm(
         temperature=temperature,
         max_tokens=max_tokens,
         strategy=strategy,
+        timeout=timeout_s if strategy is None else None,
+        max_retries=2 if strategy is None else None,
     )
-    if strategy is None and hasattr(llm, "request_timeout"):
-        # Enforce timeout and modest retry cap in single mode so UI requests don't hang.
-        llm.request_timeout = timeout_s
-        if hasattr(llm, "max_retries"):
-            llm.max_retries = 2
     return llm, strategy is not None
 
 

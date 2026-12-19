@@ -64,7 +64,7 @@ const LAYOUTS: Record<StrategyId, { width: number; height: number; nodes: Diagra
     nodes: [
       { id: "tx", label: "Query Transform", sublabel: "none/rewrite/decompose/HyDE", x: 18, y: 44, w: 160, h: 58, matchSteps: ["query_transform"] },
       { id: "ret", label: "Retriever", sublabel: "dense/MMR/hybrid", x: 212, y: 44, w: 142, h: 58, matchSteps: ["retrieve"] },
-      { id: "rr", label: "Reranker", sublabel: "optional ONNX", x: 386, y: 44, w: 132, h: 58, matchSteps: ["retrieve"] },
+      { id: "rr", label: "Reranker", sublabel: "optional ONNX", x: 386, y: 44, w: 132, h: 58, matchSteps: ["rerank"] },
       { id: "ctx", label: "Context Builder", sublabel: "std/compress/win", x: 550, y: 44, w: 142, h: 58, matchSteps: ["context_builder"] },
       { id: "gen", label: "Generator", sublabel: "selected provider", x: 724, y: 44, w: 136, h: 58, matchSteps: ["generate"] },
     ],
@@ -132,6 +132,8 @@ function statusStyles(status?: TraceStatus, isRunning?: boolean) {
       return { fill: "rgba(59, 130, 246, 0.12)", stroke: "#3b82f6", text: "text-blue-600 dark:text-blue-400", badge: "RETRY" };
     case "skipped":
       return { fill: "rgba(245, 158, 11, 0.12)", stroke: "#f59e0b", text: "text-amber-600 dark:text-amber-400", badge: "SKIP" };
+    case "fallback":
+      return { fill: "rgba(245, 158, 11, 0.14)", stroke: "#d97706", text: "text-amber-700 dark:text-amber-300", badge: "FALLBACK" };
     case "error":
       return { fill: "rgba(239, 68, 68, 0.12)", stroke: "#ef4444", text: "text-red-600 dark:text-red-400", badge: "ERR" };
     default:
@@ -139,16 +141,62 @@ function statusStyles(status?: TraceStatus, isRunning?: boolean) {
   }
 }
 
+export interface ModularDiagramConfig {
+  retriever?: string;
+  queryTransform?: string;
+  reranker?: string;
+  contextBuilder?: string;
+  model?: string;
+}
+
+function shortenLabel(value: string, maxLen = 22): string {
+  const short = value.includes("/") ? value.split("/").pop() || value : value;
+  return short.length > maxLen ? `${short.slice(0, maxLen - 1)}…` : short;
+}
+
 export function ArchitectureDiagram({
   strategy,
   trace = [],
   isRunning = false,
+  modularConfig,
 }: {
   strategy: StrategyId;
   trace?: TraceEvent[];
   isRunning?: boolean;
+  modularConfig?: ModularDiagramConfig;
 }) {
-  const layout = LAYOUTS[strategy];
+  const layout = useMemo(() => {
+    const base = LAYOUTS[strategy];
+    if (strategy !== "modular" || !modularConfig) {
+      return base;
+    }
+    const sublabelOverrides: Record<string, string | undefined> = {
+      tx: modularConfig.queryTransform
+        ? shortenLabel(modularConfig.queryTransform)
+        : undefined,
+      ret: modularConfig.retriever
+        ? shortenLabel(modularConfig.retriever)
+        : undefined,
+      rr: modularConfig.reranker
+        ? modularConfig.reranker === "none"
+          ? "disabled (none)"
+          : shortenLabel(modularConfig.reranker)
+        : undefined,
+      ctx: modularConfig.contextBuilder
+        ? shortenLabel(modularConfig.contextBuilder)
+        : undefined,
+      gen: modularConfig.model
+        ? shortenLabel(modularConfig.model, 20)
+        : undefined,
+    };
+    return {
+      ...base,
+      nodes: base.nodes.map((node) => ({
+        ...node,
+        sublabel: sublabelOverrides[node.id] ?? node.sublabel,
+      })),
+    };
+  }, [strategy, modularConfig]);
 
   const statusByNode = useMemo(() => {
     const map: Record<string, TraceStatus> = {};

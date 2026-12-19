@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  BookOpen,
   Bot,
   Boxes,
   Clock,
@@ -41,66 +42,19 @@ import type {
   QueryTransformKind,
   RetrieverKind,
   StrategyId,
-  StrategyMeta,
 } from "../types";
+import {
+  FALLBACK_STRATEGIES,
+  JINA_EXPERIMENTAL_NOTICE,
+  JINA_RERANKER_ID,
+  getModularCompatibilityWarnings,
+} from "../helpers";
 import { AgentTracePanel } from "./agent-trace-panel";
 import { ArchitectureDiagram } from "./architecture-diagram";
 import { ComparisonView } from "./comparison-view";
+import { EducationPanel } from "./education-panel";
 import { GraphVisualizer } from "./graph-visualizer";
 import { RerankComparison } from "./rerank-comparison";
-
-const FALLBACK_STRATEGIES: StrategyMeta[] = [
-  {
-    id: "naive",
-    name: "Naive RAG",
-    tagline: "Embed → Dense Top-K → Grounded Answer",
-    description: "Baseline Qdrant cosine similarity retrieval reusing basic_rag.build_graph.",
-    when_to_use: "Simple factual lookups with low latency.",
-    trade_offs: ["Single LLM call", "No BM25 lexical matching", "No reranking"],
-    steps: ["Load & Chunk", "Dense Vector Search", "Format Context", "LLM Generate"],
-    uses_existing_modules: ["archagenticrag.graphs.basic_rag"],
-  },
-  {
-    id: "advanced",
-    name: "Advanced RAG",
-    tagline: "Hybrid RRF → Cross-Encoder Rerank → Context Selection",
-    description: "Dense + BM25 client RRF, candidate pool, local cross-encoder rerank, and context selection.",
-    when_to_use: "Technical documents with exact identifiers where ranking matters.",
-    trade_offs: ["Better recall & precision", "Still 1 LLM call", "Slightly slower retrieval"],
-    steps: ["Hybrid Dense+BM25 (RRF)", "Candidate Pool", "Cross-Encoder Rerank", "Context Compression", "LLM Generate"],
-    uses_existing_modules: ["archagenticrag.rag.fusion", "archagenticrag.rag.rerank"],
-  },
-  {
-    id: "modular",
-    name: "Modular RAG",
-    tagline: "Plug-and-Play Pipeline Stages",
-    description: "Configure retriever, embedding, query transform, reranker, and context builder.",
-    when_to_use: "Comparing isolated stage changes side-by-side.",
-    trade_offs: ["Full flexibility", "Query transforms add LLM calls"],
-    steps: ["Query Transform", "Selected Retriever", "Optional Reranker", "Context Builder", "LLM Generate"],
-    uses_existing_modules: ["archagenticrag.graphs.basic_rag", "archagenticrag.graphs.decompose_rag"],
-  },
-  {
-    id: "graph",
-    name: "Graph RAG",
-    tagline: "Cached Knowledge Graph → Traversal → Supporting Chunks",
-    description: "Lightweight cached NetworkX entity/relation graph with k-hop traversal.",
-    when_to_use: "Entity-centric and cross-document relationship queries.",
-    trade_offs: ["Explicit relations & provenance", "One-time cached extraction"],
-    steps: ["Build/Load Cached Graph", "Entity Matching", "K-Hop Traversal", "Gather Supporting Chunks", "LLM Generate"],
-    uses_existing_modules: ["networkx.DiGraph", "archagenticrag.rag.ingestion"],
-  },
-  {
-    id: "agentic",
-    name: "Agentic RAG",
-    tagline: "LangGraph Analyze → Select → Retrieve → Grade → Rewrite Loop",
-    description: "Bounded LangGraph agent deciding retrieval need, strategy, grading, and retries.",
-    when_to_use: "Complex or multi-part questions needing self-correction.",
-    trade_offs: ["Transparent decision trace", "More LLM calls (bounded)"],
-    steps: ["Analyze Question", "Select Strategy", "Retrieve", "Grade Evidence", "Rewrite & Retry", "Generate Answer"],
-    uses_existing_modules: ["langgraph.graph.StateGraph", "archagenticrag.graphs.basic_rag"],
-  },
-];
 
 const STRATEGY_ICONS: Record<StrategyId, React.ComponentType<{ className?: string }>> = {
   naive: Zap,
@@ -115,7 +69,7 @@ export function PlaygroundWorkspace() {
   const [metaError, setMetaError] = useState<string | null>(null);
 
   // Core shared settings (kept identical in comparison mode)
-  const [mode, setMode] = useState<"single" | "compare">("single");
+  const [mode, setMode] = useState<"single" | "compare" | "learn">("single");
   const [strategy, setStrategy] = useState<StrategyId>("naive");
   const [compareSelection, setCompareSelection] = useState<StrategyId[]>([
     "naive",
@@ -148,7 +102,7 @@ export function PlaygroundWorkspace() {
   // Modular RAG options
   const [modRetriever, setModRetriever] = useState<RetrieverKind>("hybrid_rrf");
   const [modTransform, setModTransform] = useState<QueryTransformKind>("none");
-  const [modReranker, setModReranker] = useState<string>("jinaai/jina-reranker-v1-tiny-en");
+  const [modReranker, setModReranker] = useState<string>("none");
   const [modContext, setModContext] = useState<ContextBuilderKind>("standard");
 
   // Graph RAG options
@@ -181,6 +135,19 @@ export function PlaygroundWorkspace() {
   const selectedProviderInfo = useMemo(
     () => (meta?.providers || []).find((p) => p.id === provider) || null,
     [meta, provider]
+  );
+  const modularWarnings = useMemo(
+    () =>
+      getModularCompatibilityWarnings({
+        retriever: modRetriever,
+        queryTransform: modTransform,
+        reranker: modReranker,
+        contextBuilder: modContext,
+        candidateK: Number(advCandidateK),
+        topK: Number(topK),
+        corpusMode,
+      }),
+    [modRetriever, modTransform, modReranker, modContext, advCandidateK, topK, corpusMode]
   );
 
   useEffect(() => {
@@ -375,8 +342,20 @@ export function PlaygroundWorkspace() {
           timeout_s: Number(timeoutS),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+      const raw = await res.text();
+      let data: {
+        detail?: string;
+        graph: { cache_hit: boolean; total_nodes: number; total_edges: number };
+        extraction_latency_ms: number;
+      } | null = null;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = null;
+      }
+      if (!res.ok || !data) {
+        throw new Error(data?.detail || `HTTP ${res.status}`);
+      }
       toast.success(
         data.graph.cache_hit ? "Loaded cached graph" : "Graph extracted & cached",
         {
@@ -420,7 +399,7 @@ export function PlaygroundWorkspace() {
               provider registry, and ir-measures evaluation.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant={mode === "single" ? "default" : "outline"}
               size="sm"
@@ -437,6 +416,14 @@ export function PlaygroundWorkspace() {
               <GitCompare className="mr-1.5 h-3.5 w-3.5" />
               Compare All
             </Button>
+            <Button
+              variant={mode === "learn" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setMode("learn")}
+            >
+              <BookOpen className="mr-1.5 h-3.5 w-3.5" />
+              Learn Architectures
+            </Button>
           </div>
         </div>
         {metaError && (
@@ -447,6 +434,18 @@ export function PlaygroundWorkspace() {
         )}
       </div>
 
+      {mode === "learn" && (
+        <EducationPanel
+          strategies={strategies}
+          onTryStrategy={(id) => {
+            setStrategy(id);
+            setMode("single");
+          }}
+        />
+      )}
+
+      {mode !== "learn" && (
+      <>
       {/* Strategy Selector Cards (Single Mode) or Checkboxes (Compare Mode) */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {strategies.map((s) => {
@@ -679,102 +678,133 @@ export function PlaygroundWorkspace() {
 
           {/* Strategy-Specific Configuration Panels */}
           {strategy === "advanced" && (
-            <div className="grid grid-cols-1 gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Candidate Pool (K)</label>
-                <Input type="number" min={4} max={40} value={advCandidateK} onChange={(e) => setAdvCandidateK(Number(e.target.value) || 12)} />
+            <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Candidate Pool (K)</label>
+                  <Input type="number" min={4} max={40} value={advCandidateK} onChange={(e) => setAdvCandidateK(Number(e.target.value) || 12)} />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Dense Weight ({advDenseWeight.toFixed(1)})</label>
+                  <Input type="number" min={0.1} max={0.9} step={0.1} value={advDenseWeight} onChange={(e) => setAdvDenseWeight(Number(e.target.value) || 0.5)} />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Cross-Encoder Reranker</label>
+                  <Select value={advUseReranker ? "on" : "off"} onValueChange={(v) => setAdvUseReranker(v === "on")}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="on">Enabled (jina-reranker-v1-tiny-en — experimental, Exp 03 regressed vs Exp 02)</SelectItem>
+                      <SelectItem value="off">Disabled (hybrid only)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Context Mode</label>
+                  <Select value={advContextMode} onValueChange={(v) => setAdvContextMode(v as ContextBuilderKind)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="compressed">Extractive Compression</SelectItem>
+                      <SelectItem value="neighbor_window">Neighbor Window (±1)</SelectItem>
+                      <SelectItem value="standard">Standard Passages</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Dense Weight ({advDenseWeight.toFixed(1)})</label>
-                <Input type="number" min={0.1} max={0.9} step={0.1} value={advDenseWeight} onChange={(e) => setAdvDenseWeight(Number(e.target.value) || 0.5)} />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Cross-Encoder Reranker</label>
-                <Select value={advUseReranker ? "on" : "off"} onValueChange={(v) => setAdvUseReranker(v === "on")}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="on">Enabled (jina-reranker-v1-tiny-en)</SelectItem>
-                    <SelectItem value="off">Disabled (hybrid only)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Context Mode</label>
-                <Select value={advContextMode} onValueChange={(v) => setAdvContextMode(v as ContextBuilderKind)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="compressed">Extractive Compression</SelectItem>
-                    <SelectItem value="neighbor_window">Neighbor Window (±1)</SelectItem>
-                    <SelectItem value="standard">Standard Passages</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              {advUseReranker && (
+                <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{JINA_EXPERIMENTAL_NOTICE}</span>
+                </div>
+              )}
             </div>
           )}
 
           {strategy === "modular" && (
-            <div className="grid grid-cols-1 gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Retriever</label>
-                <Select value={modRetriever} onValueChange={(v) => setModRetriever(v as RetrieverKind)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {(meta?.modular_options?.retrievers || [
-                      { id: "dense", label: "Dense Cosine (Qdrant)" },
-                      { id: "mmr", label: "MMR (Diverse Dense)" },
-                      { id: "hybrid_rrf", label: "Hybrid Dense + BM25 (RRF)" },
-                    ]).map((o) => (
-                      <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Retriever</label>
+                  <Select value={modRetriever} onValueChange={(v) => setModRetriever(v as RetrieverKind)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(meta?.modular_options?.retrievers || [
+                        { id: "dense", label: "Dense Cosine (Qdrant)" },
+                        { id: "mmr", label: "MMR (Diverse Dense)" },
+                        { id: "hybrid_rrf", label: "Hybrid Dense + BM25 (RRF)" },
+                      ]).map((o) => (
+                        <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Query Transform</label>
+                  <Select value={modTransform} onValueChange={(v) => setModTransform(v as QueryTransformKind)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(meta?.modular_options?.query_transforms || [
+                        { id: "none", label: "None" },
+                        { id: "rewrite", label: "Rewrite (LLM)" },
+                        { id: "decompose", label: "Decompose (SubQuestions)" },
+                        { id: "hyde", label: "HyDE" },
+                      ]).map((o) => (
+                        <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Reranker</label>
+                  <Select value={modReranker} onValueChange={setModReranker}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(meta?.modular_options?.rerankers || [
+                        { id: "none", label: "None" },
+                        { id: JINA_RERANKER_ID, label: "jina-reranker-v1-tiny-en" },
+                        { id: "BAAI/bge-reranker-base", label: "BAAI/bge-reranker-base" },
+                      ]).map((o) => (
+                        <SelectItem key={o.id} value={o.id}>
+                          {o.id === JINA_RERANKER_ID && !o.label.toLowerCase().includes("experimental")
+                            ? `${o.label} (experimental — Exp 03 regressed vs Exp 02)`
+                            : o.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Context Builder</label>
+                  <Select value={modContext} onValueChange={(v) => setModContext(v as ContextBuilderKind)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(meta?.modular_options?.context_builders || [
+                        { id: "standard", label: "Standard" },
+                        { id: "compressed", label: "Extractive Compression" },
+                        { id: "neighbor_window", label: "Neighbor Window (±1)" },
+                      ]).map((o) => (
+                        <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Query Transform</label>
-                <Select value={modTransform} onValueChange={(v) => setModTransform(v as QueryTransformKind)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {(meta?.modular_options?.query_transforms || [
-                      { id: "none", label: "None" },
-                      { id: "rewrite", label: "Rewrite (LLM)" },
-                      { id: "decompose", label: "Decompose (SubQuestions)" },
-                      { id: "hyde", label: "HyDE" },
-                    ]).map((o) => (
-                      <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Reranker</label>
-                <Select value={modReranker} onValueChange={setModReranker}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {(meta?.modular_options?.rerankers || [
-                      { id: "none", label: "None" },
-                      { id: "jinaai/jina-reranker-v1-tiny-en", label: "jina-reranker-v1-tiny-en" },
-                      { id: "BAAI/bge-reranker-base", label: "BAAI/bge-reranker-base" },
-                    ]).map((o) => (
-                      <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Context Builder</label>
-                <Select value={modContext} onValueChange={(v) => setModContext(v as ContextBuilderKind)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {(meta?.modular_options?.context_builders || [
-                      { id: "standard", label: "Standard" },
-                      { id: "compressed", label: "Extractive Compression" },
-                      { id: "neighbor_window", label: "Neighbor Window (±1)" },
-                    ]).map((o) => (
-                      <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {modReranker === JINA_RERANKER_ID && (
+                <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{JINA_EXPERIMENTAL_NOTICE}</span>
+                </div>
+              )}
+              {modularWarnings.length > 0 && (
+                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px] text-amber-800 dark:text-amber-300 space-y-1">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    Modular Compatibility Hints
+                  </div>
+                  {modularWarnings.map((w, i) => (
+                    <div key={i}>• {w}</div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -822,8 +852,14 @@ export function PlaygroundWorkspace() {
                 <Input type="number" min={1} max={4} value={agentMaxIter} onChange={(e) => setAgentMaxIter(Number(e.target.value) || 2)} />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Max LLM Calls (quota guard)</label>
-                <Input type="number" min={2} max={16} value={agentMaxCalls} onChange={(e) => setAgentMaxCalls(Number(e.target.value) || 8)} />
+                <label className="text-[11px] font-medium text-muted-foreground">Max LLM Calls (quota guard, 4–16)</label>
+                <Input
+                  type="number"
+                  min={4}
+                  max={16}
+                  value={agentMaxCalls}
+                  onChange={(e) => setAgentMaxCalls(Math.min(16, Math.max(4, Number(e.target.value) || 8)))}
+                />
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-muted-foreground">Timeout (seconds)</label>
@@ -882,12 +918,56 @@ export function PlaygroundWorkspace() {
               </span>
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2">
+          <CardContent className="space-y-3">
             <ArchitectureDiagram
               strategy={strategy}
               trace={result?.strategy === strategy ? result.trace : []}
               isRunning={isRunning}
+              modularConfig={
+                strategy === "modular"
+                  ? {
+                      retriever: modRetriever,
+                      queryTransform: modTransform,
+                      reranker: modReranker,
+                      contextBuilder: modContext,
+                      model: model || undefined,
+                    }
+                  : undefined
+              }
             />
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-[11px]">
+              <div className="rounded-md border bg-muted/20 p-2.5 space-y-1.5">
+                <span className="font-semibold text-foreground uppercase tracking-wide text-[10px]">
+                  Pipeline Steps
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeMeta.steps.map((step, i) => (
+                    <span
+                      key={`${activeMeta.id}-step-${i}`}
+                      className="rounded-full border bg-background px-2 py-0.5 text-muted-foreground"
+                    >
+                      <span className="font-mono font-semibold text-primary mr-1">{i + 1}.</span>
+                      {step}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="rounded-md border bg-muted/20 p-2.5 space-y-1.5">
+                <span className="font-semibold text-foreground uppercase tracking-wide text-[10px]">
+                  Repository Modules Used
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeMeta.uses_existing_modules.map((mod) => (
+                    <span
+                      key={mod}
+                      className="rounded border bg-background px-2 py-0.5 font-mono text-[10px] text-muted-foreground"
+                    >
+                      {mod}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
               <span className="font-medium text-foreground">Trade-offs:</span>
               {activeMeta.trade_offs.map((t) => (
@@ -1124,6 +1204,8 @@ export function PlaygroundWorkspace() {
             </TabsContent>
           </Tabs>
         </div>
+      )}
+      </>
       )}
     </div>
   );

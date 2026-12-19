@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 
@@ -77,7 +78,10 @@ def docs_to_chunk_results(
     results: list[ChunkResult] = []
     for i, (doc, meta_desc) in enumerate(zip(documents, described)):
         meta = doc.metadata or {}
-        cid = str(meta.get("chunk_id") or f"chunk#{i:03d}")
+        cid = str(
+            meta.get("chunk_id")
+            or f"chunk-{hashlib.sha1(doc.page_content.encode('utf-8')).hexdigest()[:8]}"
+        )
         orig_len = (original_lengths or {}).get(cid, len(doc.page_content))
         results.append(
             ChunkResult(
@@ -220,13 +224,23 @@ def compute_rank_comparison(
         if c is None and f is not None:
             status = "new"
             delta = None
+            why_selected = "Added during context step (not in initial candidate pool)"
         elif c is not None and f is None:
             status = "dropped"
             delta = None
+            why_selected = f"Cut below top-K after {final_method} (was cand #{c.rank})"
         else:
             assert c is not None and f is not None
             delta = c.rank - f.rank  # moved from rank 7 to rank 2 => +5
-            status = "promoted" if delta > 0 else ("demoted" if delta < 0 else "unchanged")
+            if delta > 0:
+                status = "promoted"
+                why_selected = f"Promoted +{delta} by {final_method} (cand #{c.rank} → #{f.rank})"
+            elif delta < 0:
+                status = "demoted"
+                why_selected = f"Moved {delta} by {final_method}, kept in top-K (cand #{c.rank} → #{f.rank})"
+            else:
+                status = "unchanged"
+                why_selected = f"Kept at rank #{f.rank} by {final_method}"
         comparisons.append(
             RankChange(
                 chunk_id=cid,
@@ -239,6 +253,7 @@ def compute_rank_comparison(
                 candidate_score=c.score if c else None,
                 final_score=f.score if f else None,
                 status=status,
+                why_selected=why_selected,
             )
         )
 

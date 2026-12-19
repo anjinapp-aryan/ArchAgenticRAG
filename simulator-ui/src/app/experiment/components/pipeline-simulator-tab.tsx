@@ -126,7 +126,7 @@ export function PipelineSimulatorTab() {
     storeQuestion || "What are the main challenges of RAG systems?"
   );
   const [chunkSize, setChunkSize] = useState<number>(storeChunkSize || 500);
-  const [chunkOverlap, setChunkOverlap] = useState<number>(storeOverlap || 50);
+  const [chunkOverlap] = useState<number>(storeOverlap || 50);
   const [topK, setTopK] = useState<number>(3);
   const [corpusMode, setCorpusMode] = useState<"custom" | "qdrant" | "default">(
     "custom"

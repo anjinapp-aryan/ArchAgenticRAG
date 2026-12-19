@@ -16,18 +16,26 @@ class PipelineInfo(BaseModel):
 
 
 class SimulateRequest(BaseModel):
-    query: str = Field(min_length=1, description="User question to run through the selected RAG pipeline.")
+    query: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="User question to run through the selected RAG pipeline.",
+    )
     strategy: StrategyId = "naive"
     chunk_size: int = Field(default=500, ge=64, le=4096)
     chunk_overlap: int = Field(default=50, ge=0, le=1024)
     top_k: int = Field(default=3, ge=1, le=20)
-    document_text: str | None = None
-    provider: str | None = None
-    model: str | None = None
+    document_text: str | None = Field(default=None, max_length=200_000)
+    provider: str | None = Field(default=None, max_length=64)
+    model: str | None = Field(default=None, max_length=128)
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int = Field(default=512, ge=1, le=4096)
     use_qdrant: bool = False
-    qdrant_collection: str | None = None
+    qdrant_collection: str | None = Field(
+        default=None,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
 
     @model_validator(mode="after")
     def _overlap_below_chunk_size(self) -> SimulateRequest:

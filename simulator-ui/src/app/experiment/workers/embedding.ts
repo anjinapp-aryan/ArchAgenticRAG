@@ -22,7 +22,13 @@ class PipelineSingleton {
       };
       progress_callback_fn(message);
 
-      this.instance = (await pipeline(this.task, this.model, {
+      const createPipeline = pipeline as unknown as (
+        task: PipelineType,
+        model: string,
+        options?: Record<string, unknown>
+      ) => Promise<FeatureExtractionPipeline>;
+
+      this.instance = await createPipeline(this.task, this.model, {
         progress_callback: (progress: ProgressInfo) => {
           if (progress.status === "progress") {
             message = {
@@ -33,7 +39,7 @@ class PipelineSingleton {
             progress_callback_fn(message);
           }
         },
-      })) as FeatureExtractionPipeline;
+      });
 
       message = { status: "ready", message: "Model ready" };
       progress_callback_fn(message);

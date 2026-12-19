@@ -174,6 +174,7 @@ class RankChange(BaseModel):
     candidate_score: float | None = None
     final_score: float | None = None
     status: Literal["promoted", "demoted", "unchanged", "dropped", "new"]
+    why_selected: str = ""
 
 
 class BeforeAfterRanking(BaseModel):
@@ -309,6 +310,8 @@ class ComparisonRow(BaseModel):
     mrr: float | None = None
     ndcg_at_k: float | None = None
     doc_recall_at_k: float | None = None
+    doc_mrr: float | None = None
+    doc_ndcg_at_k: float | None = None
     metrics_available: bool = False
 
 
@@ -348,6 +351,9 @@ class StrategyMeta(BaseModel):
     description: str
     when_to_use: str
     trade_offs: list[str]
+    advantages: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+    differs_from: str = ""
     steps: list[str]
     uses_existing_modules: list[str]
 

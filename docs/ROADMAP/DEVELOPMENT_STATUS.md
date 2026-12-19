@@ -1,7 +1,7 @@
 # ArchAgenticRAG — Development Status & Living Roadmap
 
-> **Last updated:** 2026-12-07
-> **Branch:** `feat/rag-simulator` (sweep committed as `585bd2e`, not pushed; later work uncommitted). PR #1 state was last checked on 2026-12-05 — do not merge without approval
+> **Last updated:** 2026-12-19
+> **Branch:** `feat/rag-simulator` (final RAG Playground QA & remediation verified 2026-12-19; local commit prepared, not pushed). PR #1 state was last checked on 2026-12-05 — do not merge without approval
 > **Baseline fingerprint:** `63bf3b5f990cc9e5` (`guard.py verify`: `14 OK, 0 MISMATCH, 0 SKIPPED`)
 
 ---
@@ -13,6 +13,7 @@
 
 - **2026-12-07:** Retrieval sweep and optional `retrieval.prefetch_k` implemented ([RETRIEVAL-SWEEP.md](../RETRIEVAL-SWEEP.md)); OSS decisions recorded ([OSS_REUSE_DECISIONS.md](../architecture/OSS_REUSE_DECISIONS.md)). Retrieval screening can now run without Qdrant. Experiment 02's metrics depend on how equal RRF scores are ordered ([REPRODUCIBILITY-EXP02.md](../REPRODUCIBILITY-EXP02.md)).
 - **2026-12-07 (later):** `fusion: client_rrf`, `dense_weight` and `neighbor_window` added; Experiment 12 (256-token chunks) [INCONCLUSIVE](../EXPERIMENT-12-CHUNK-256.md); [consolidation analysis](../architecture/RETRIEVAL_CONSOLIDATION.md) written, no refactor.
+- **2026-12-19:** **RAG Playground** milestone completed and remediated locally ([RAG-PLAYGROUND.md](../RAG-PLAYGROUND.md)): fixed `simulator-api` collection mismatch (`peps_v1_bge_small_docling_480`), `adaptive`/`self_rag` UI-vs-LLM evidence parity & strict verdict parsing (with retry re-grading), tie ordering, payload bounds/CORS/500 redaction, `/api/chat` 422 handling & direct-payload allowlist, and `simulator-ui` ESLint/TS/Next.js build errors; fixed independent-review findings (`0 BLOCKER`, `5 HIGH` fixed, `7 MEDIUM` fixed, `2 LOW` fixed): construction-time single-provider `timeout`/`max_retries`, Graph `qdrant` backfill corpus isolation, partial-corpus/mismatched-collection qrels rejection, `_INDEX_CACHE` eviction race, Graph labeled relationship facts & `context_chars` accounting, `redact_secrets()` coverage across error paths & env values, Agentic retry call-budget guard (`calls + 4 > max_calls`) & consistent budget degradation, pre-expansion rank diffing & content-hash fallback chunk IDs, per-card comparison provider mismatch badge, `"fallback"` trace/diagram badges, `QdrantClient` close in `_try_qdrant_chunks`, and non-JSON rebuild guard. **Verdict: COMPLETE (offline verified; Docker/Qdrant integration BLOCKED).**
 
 ### Major workstreams
 
@@ -80,7 +81,14 @@
 
 ## 4. Test & Verification Status (Latest Observed)
 
-**2026-12-07:** offline `PASS` (461 passed; 22 deselected = `NOT RUN`); `simulator-api` tests `PASS` (4); integration `BLOCKED` (Docker engine not running: 4 passed, 14 skipped); live `NOT RUN`; frozen artifacts `PASS` (14 OK). The entries below are from 2026-12-05.
+**2026-12-19 (RAG Playground — Final QA Gate):**
+- **Offline tests (`root .venv`, `526` collected):** `PASS` — `504` passed (`489` non-hook incl. `43` in `tests/playground/` + `15` in `tests/ai_development/test_git_hook.py` run with Git bin on PATH outside sandbox), `0` failed, `22` deselected (`18` integration + `4` live).
+- **`simulator-api` tests:** `PASS` — `13 passed, 40 warnings` (`16.49s`; pre-existing library warnings from FastAPI/FlashRAG/UMAP).
+- **`simulator-ui` checks:** unit tests `PASS` (`12/12` via `node --test`), ESLint `PASS` (`No ESLint warnings or errors`), `tsc --noEmit` `PASS`, `next build` `PASS` (`16/16` static pages; 1 non-fatal `onnxruntime-web` webpack warning).
+- **Integration tests (`-m integration`, `18` collected):** `BLOCKED` (Docker Desktop daemon not running, `npipe:////./pipe/dockerDesktopLinuxEngine` unavailable, `http://localhost:6333/collections` timed out).
+- **Live tests (`-m live`, `4` collected):** `NOT RUN` (avoids free-tier / judge quota spend).
+- **Frozen artifacts (`guard.py verify`):** `PASS` (`14 OK, 0 MISMATCH, 0 SKIPPED`).
+- **Secret scan:** `PASS` (`0` value matches in repo & `eval/results`, `0` key-pattern hits in changed/untracked files, `test_secret_scanning.py` passed).
 
 - **Offline tests:** `PASS` (`418 passed, 0 failed, 0 skipped; 22 deselected = NOT RUN` via `$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH; .venv/Scripts/python -m pytest -q` with `BypassSandbox: true`; note on Windows, `asyncio` loopback sockets hang/fail inside network-isolated sandbox mode).
 - **Integration tests (`-m integration`):** `BLOCKED` (Qdrant unreachable at `http://localhost:6333`; `4 passed, 14 skipped, 422 deselected` — all 14 Qdrant-dependent tests skipped).

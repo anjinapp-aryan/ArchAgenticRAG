@@ -13,6 +13,9 @@ export interface StrategyMeta {
   description: string;
   when_to_use: string;
   trade_offs: string[];
+  advantages?: string[];
+  limitations?: string[];
+  differs_from?: string;
   steps: string[];
   uses_existing_modules: string[];
 }
@@ -118,6 +121,7 @@ export interface RankChange {
   candidate_score: number | null;
   final_score: number | null;
   status: "promoted" | "demoted" | "unchanged" | "dropped" | "new";
+  why_selected?: string;
 }
 
 export interface BeforeAfterRanking {
@@ -251,6 +255,8 @@ export interface ComparisonRow {
   mrr: number | null;
   ndcg_at_k: number | null;
   doc_recall_at_k: number | null;
+  doc_mrr?: number | null;
+  doc_ndcg_at_k?: number | null;
   metrics_available: boolean;
 }
 

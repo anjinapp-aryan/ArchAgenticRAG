@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Database, Network, RefreshCw } from "lucide-react";
+import { buildNodeLabelMap, getTraversedEdges } from "../helpers";
 import type { GraphNode, GraphPayload } from "../types";
 
 const TYPE_COLORS: Record<string, string> = {
@@ -73,6 +74,12 @@ export function GraphVisualizer({
     () => graph.nodes.find((n) => n.id === selectedId) || graph.nodes[0] || null,
     [graph.nodes, selectedId]
   );
+
+  const nodeLabelById = useMemo(() => buildNodeLabelMap(graph.nodes), [graph.nodes]);
+
+  const traversedEdges = useMemo(() => getTraversedEdges(graph.edges), [graph.edges]);
+
+  const labelFor = (id: string) => nodeLabelById[id] || id;
 
   const relatedEdges = useMemo(() => {
     if (!selectedNode) return [];
@@ -286,10 +293,31 @@ export function GraphVisualizer({
                   <p className="font-medium text-muted-foreground uppercase tracking-wide text-[10px] mb-1">
                     Connected Edges ({relatedEdges.length})
                   </p>
-                  <div className="max-h-[120px] space-y-1 overflow-y-auto pr-1">
+                  <div className="max-h-[160px] space-y-1.5 overflow-y-auto pr-1">
                     {relatedEdges.map((e, i) => (
-                      <div key={i} className="rounded border bg-muted/30 px-2 py-1 font-mono text-[10px]">
-                        {e.source} <span className="text-primary font-semibold">[{e.relation}]</span> {e.target}
+                      <div key={i} className="rounded border bg-muted/30 px-2 py-1.5 text-[10px] space-y-1">
+                        <div className="font-medium text-foreground">
+                          {labelFor(e.source)}{" "}
+                          <span className="font-mono text-primary font-semibold">[{e.relation}]</span>{" "}
+                          {labelFor(e.target)}
+                        </div>
+                        {e.evidence && (
+                          <div className="text-muted-foreground italic leading-snug">
+                            &ldquo;{e.evidence}&rdquo;
+                          </div>
+                        )}
+                        {e.chunk_ids.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {e.chunk_ids.map((cid) => (
+                              <span
+                                key={cid}
+                                className="rounded border bg-background px-1 py-0.5 font-mono text-[9px] text-muted-foreground"
+                              >
+                                {cid}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -299,6 +327,53 @@ export function GraphVisualizer({
               <p className="text-muted-foreground">No nodes extracted yet for this corpus.</p>
             )}
           </div>
+        </div>
+
+        <div className="rounded-lg border bg-muted/20 p-3 space-y-2 text-xs">
+          <p className="font-semibold text-foreground">
+            Traversed Relationships ({traversedEdges.length}
+            {traversedEdges.length > 15 ? "; first 15 included in LLM prompt" : " included in LLM prompt"})
+          </p>
+          {traversedEdges.length === 0 ? (
+            <p className="text-muted-foreground">
+              No edges were traversed for this query (answer relied on seed nodes or hybrid backfill).
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              {traversedEdges.map((edge, idx) => (
+                <div
+                  key={`${edge.source}-${edge.target}-${edge.relation}-${idx}`}
+                  className="rounded-md border bg-background p-2.5 space-y-1"
+                >
+                  <div className="font-medium text-foreground">
+                    {labelFor(edge.source)}{" "}
+                    <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                      {edge.relation}
+                    </span>{" "}
+                    {labelFor(edge.target)}
+                  </div>
+                  {edge.evidence && (
+                    <p className="text-[11px] text-muted-foreground leading-snug">
+                      {edge.evidence}
+                    </p>
+                  )}
+                  {edge.chunk_ids.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {edge.chunk_ids.map((cid) => (
+                        <span
+                          key={cid}
+                          className="inline-flex items-center gap-1 rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                        >
+                          <Database className="h-2.5 w-2.5" />
+                          {cid}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>

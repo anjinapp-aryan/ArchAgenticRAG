@@ -17,7 +17,7 @@ _WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
 _CORPUS_DIR = _WORKSPACE_ROOT / "data" / "corpus" / "peps"
 _DEFAULT_EMBED_MODEL = "BAAI/bge-small-en-v1.5"
 _DEFAULT_QDRANT_URL = os.environ.get("QDRANT_URL", "http://localhost:6333")
-_DEFAULT_COLLECTION = os.environ.get("QDRANT_COLLECTION", "peps_v1_baseline")
+_DEFAULT_COLLECTION = os.environ.get("QDRANT_COLLECTION", "peps_v1_bge_small_docling_480")
 
 
 @lru_cache(maxsize=1)
@@ -76,6 +76,7 @@ def _try_qdrant_chunks(
     limit: int = 32,
 ) -> list[dict[str, Any]] | None:
     """Optionally fetch top candidate chunks from a running local Qdrant server."""
+    client = None
     try:
         from qdrant_client import QdrantClient
 
@@ -107,6 +108,12 @@ def _try_qdrant_chunks(
         return items or None
     except Exception:
         return None
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
 
 
 def compute_dense_and_bm25_scores(
@@ -138,6 +145,13 @@ def compute_dense_and_bm25_scores(
     return query_vec, chunk_vecs, dense_scores, bm25_scores
 
 
+def stable_top_k_indices(scores: np.ndarray, k: int) -> list[int]:
+    """Return top-k indices sorted by descending score with ascending index tie-break."""
+    if k <= 0 or len(scores) == 0:
+        return []
+    return [int(i) for i in np.argsort(-np.asarray(scores), kind="mergesort")[:k]]
+
+
 def rrf_fusion(
     dense_scores: np.ndarray,
     bm25_scores: np.ndarray,
@@ -146,8 +160,8 @@ def rrf_fusion(
 ) -> np.ndarray:
     """Reciprocal Rank Fusion over dense and BM25 rankings."""
     n = len(dense_scores)
-    dense_order = np.argsort(-dense_scores)
-    bm25_order = np.argsort(-bm25_scores)
+    dense_order = np.argsort(-dense_scores, kind="mergesort")
+    bm25_order = np.argsort(-bm25_scores, kind="mergesort")
 
     fused = np.zeros(n, dtype=np.float32)
     for rank, idx in enumerate(dense_order):
@@ -256,11 +270,10 @@ class InMemoryFlashRetriever:
             self.last_bm25_scores = bm25_s
             self.last_final_scores = final_s
 
-            order = np.argsort(-final_s)[:k]
+            order = stable_top_k_indices(final_s, k)
             res_docs = []
             res_scores = []
-            for idx in order:
-                i = int(idx)
+            for i in order:
                 item = dict(self.docs[i])
                 item["index"] = i
                 item["score"] = float(final_s[i])

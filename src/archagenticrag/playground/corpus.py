@@ -70,7 +70,7 @@ SUPPORTED_EMBEDDING_MODELS: list[dict[str, Any]] = [
 SUPPORTED_RERANKER_MODELS: list[dict[str, Any]] = [
     {
         "id": "jinaai/jina-reranker-v1-tiny-en",
-        "label": "Jina Reranker v1 Tiny EN (Apache-2.0, local ONNX, Exp 03)",
+        "label": "Jina Reranker v1 Tiny EN (Experimental — Exp 03 regressed vs Exp 02 hybrid: R@4 0.648 vs 0.680)",
         "default": True,
     },
     {
@@ -392,11 +392,8 @@ def get_or_build_memory_store(
         _INDEX_CACHE[cache_key] = (mem_client, store, dim, meta)
         _INDEX_CACHE.move_to_end(cache_key)
         while len(_INDEX_CACHE) > _MAX_CACHE_ENTRIES:
-            _, (evicted_client, _, _, _) = _INDEX_CACHE.popitem(last=False)
-            try:
-                evicted_client.close()
-            except Exception:
-                pass
+            # Drop cache reference without closing synchronously so concurrent readers finish safely.
+            _INDEX_CACHE.popitem(last=False)
     return mem_client, store, dim, meta
 
 
@@ -464,6 +461,8 @@ def score_retrieval_if_available(
     retrieval_mode: str | None,
     chunk_max_tokens: int,
     embedding_model: str = "BAAI/bge-small-en-v1.5",
+    corpus_doc_ids: list[str] | None = None,
+    qdrant_collection: str | None = None,
 ) -> RetrievalMetrics:
     """Compute ir-measures Recall@K, MRR, nDCG@K only when qrels match the active index.
 
@@ -472,6 +471,18 @@ def score_retrieval_if_available(
     """
     if corpus_mode == "custom":
         return RetrievalMetrics(available=False, k=top_k, reason="Custom text has no qrels ground truth.")
+    if corpus_mode == "demo_peps":
+        return RetrievalMetrics(
+            available=False,
+            k=top_k,
+            reason="Demo PEP subset (5 docs) cannot be scored fairly against full-corpus qrels; switch to All PEPs.",
+        )
+    if corpus_doc_ids:
+        return RetrievalMetrics(
+            available=False,
+            k=top_k,
+            reason="Filtered document subset cannot be scored fairly against full-corpus qrels.",
+        )
     if retrieval_mode is None:
         return RetrievalMetrics(available=False, k=top_k, reason="No retrieval was performed (direct answer path).")
     if embedding_model != "BAAI/bge-small-en-v1.5":
@@ -480,6 +491,15 @@ def score_retrieval_if_available(
             k=top_k,
             reason=f"No qrels generated for embedding model {embedding_model!r} (qrels exist only for BAAI/bge-small-en-v1.5).",
         )
+    expected_qrels_stem = f"peps_v1_bge_small_docling_{chunk_max_tokens}{'_hybrid_bm25' if retrieval_mode == 'hybrid' else ''}"
+    if corpus_mode == "qdrant":
+        active_col = qdrant_collection or _DEFAULT_COLLECTION
+        if active_col != expected_qrels_stem:
+            return RetrievalMetrics(
+                available=False,
+                k=top_k,
+                reason=f"Qdrant collection {active_col!r} does not match exact qrels index {expected_qrels_stem!r}.",
+            )
     if not _GOLDEN_PATH.exists():
         return RetrievalMetrics(available=False, k=top_k, reason="golden.json not found.")
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
@@ -19,6 +20,7 @@ from app.retrieval import (
     get_dense_embedder,
     InMemoryFlashRetriever,
     load_default_corpus_text,
+    stable_top_k_indices,
 )
 from app.schemas import PipelineInfo, SimulateRequest, SimulateResponse, TraceStep
 
@@ -171,6 +173,7 @@ def run_simulation(
     dataset = _make_dataset(req.query)
     prompt_preview = ""
     answer = ""
+    used_indices: list[int] | None = None
 
     if req.strategy in ("naive", "hybrid"):
         pipeline = SequentialPipeline(
@@ -183,6 +186,7 @@ def run_simulation(
         item = out_dataset[0]
         answer = item.pred
         prompt_preview = _format_prompt_preview(item.prompt)
+        used_indices = [int(d["index"]) for d in item.retrieval_result]
         trace.append(
             TraceStep(
                 step="retrieve",
@@ -203,7 +207,8 @@ def run_simulation(
             f"Question: {req.query}"
         )
         route_raw = generator.generate([route_prompt])[0].strip().upper()
-        route = "DIRECT" if "DIRECT" in route_raw else ("MULTI" if "MULTI" in route_raw else "SINGLE")
+        route_match = re.match(r"^\s*(DIRECT|MULTI|SINGLE)\b", route_raw)
+        route = route_match.group(1) if route_match else "SINGLE"
         trace.append(TraceStep(step="route", detail=f"Adaptive-RAG router classified query as {route}."))
 
         if route == "DIRECT":
@@ -211,6 +216,7 @@ def run_simulation(
             direct_prompt = prompt_template.get_string(question=req.query, retrieval_result=[])
             prompt_preview = _format_prompt_preview(direct_prompt)
             answer = generator.generate([direct_prompt])[0]
+            used_indices = []
             trace.append(
                 TraceStep(
                     step="retrieve",
@@ -218,32 +224,47 @@ def run_simulation(
                     detail="Bypassed retrieval for DIRECT query (still computed chunk map for inspection).",
                 )
             )
-        else:
-            if route == "MULTI":
-                retriever.mode = "hybrid"
-                rewrite_prompt = (
-                    "Rewrite this question into a concise keyword-rich search query (max 15 words). "
-                    f"Question: {req.query}"
+        elif route == "MULTI":
+            retriever.mode = "hybrid"
+            rewrite_prompt = (
+                "Rewrite this question into a concise keyword-rich search query (max 15 words). "
+                f"Question: {req.query}"
+            )
+            search_query = generator.generate([rewrite_prompt])[0].strip() or req.query
+            trace.append(
+                TraceStep(
+                    step="rewrite",
+                    detail=f"Rewrote query for multi-step hybrid search (original={req.query!r}, search_query={search_query!r}).",
                 )
-                search_query = generator.generate([rewrite_prompt])[0].strip() or req.query
-                trace.append(TraceStep(step="rewrite", detail=f"Rewrote query for multi-step hybrid search: {search_query!r}"))
-            else:
-                search_query = req.query
-
+            )
+            results, _ = retriever.batch_search([search_query], num=req.top_k, return_score=True)
+            used_docs = results[0]
+            prompt_obj = prompt_template.get_string(question=req.query, retrieval_result=used_docs)
+            prompt_preview = _format_prompt_preview(prompt_obj)
+            answer = generator.generate([prompt_obj])[0]
+            used_indices = [int(d["index"]) for d in used_docs]
+            trace.append(
+                TraceStep(
+                    step="retrieve",
+                    detail=f"Adaptive-RAG ({retriever.mode}) retrieved top {len(used_indices)} chunks.",
+                )
+            )
+        else:
             pipeline = SequentialPipeline(
                 flash_config,
                 prompt_template=prompt_template,
                 retriever=retriever,
                 generator=generator,
             )
-            out_dataset = pipeline.run(_make_dataset(search_query), do_eval=False)
+            out_dataset = pipeline.run(dataset, do_eval=False)
             item = out_dataset[0]
             answer = item.pred
             prompt_preview = _format_prompt_preview(item.prompt)
+            used_indices = [int(d["index"]) for d in item.retrieval_result]
             trace.append(
                 TraceStep(
                     step="retrieve",
-                    detail=f"Adaptive-RAG ({retriever.mode}) retrieved top {min(req.top_k, len(docs))} chunks.",
+                    detail=f"Adaptive-RAG ({retriever.mode}) retrieved top {len(used_indices)} chunks.",
                 )
             )
         trace.append(TraceStep(step="generate", detail=f"Generated answer via {provider_name}/{model_name}."))
@@ -253,23 +274,41 @@ def run_simulation(
         candidates = results[0]
 
         kept: list[dict[str, Any]] = []
+        rejected: list[dict[str, Any]] = []
         for c in candidates:
             grade_prompt = (
                 "Is the following passage relevant to answering the question? Reply YES or NO.\n"
                 f"Question: {req.query}\nPassage: {c['contents']}"
             )
             verdict = generator.generate([grade_prompt])[0].strip().upper()
-            if "NO" not in verdict:
+            if re.match(r"^\s*YES\b", verdict):
                 kept.append(c)
+            else:
+                rejected.append(c)
+
+        rejected_ids = [str(c["id"]) for c in rejected]
+        if kept:
+            grade_detail = (
+                f"Self-RAG kept {len(kept)}/{len(candidates)} retrieved passages as relevant."
+            )
+            if rejected_ids:
+                grade_detail += f" Rejected: {', '.join(rejected_ids)}."
+            used_docs = kept
+        else:
+            grade_detail = (
+                f"Self-RAG kept 0/{len(candidates)} retrieved passages; fell back to all candidates."
+            )
+            if rejected_ids:
+                grade_detail += f" Rejected: {', '.join(rejected_ids)}."
+            used_docs = candidates
 
         trace.append(
             TraceStep(
                 step="grade_relevance",
-                detail=f"Self-RAG kept {len(kept)}/{len(candidates)} retrieved passages as relevant.",
+                detail=grade_detail,
             )
         )
 
-        used_docs = kept or candidates
         prompt_obj = prompt_template.get_string(question=req.query, retrieval_result=used_docs)
         prompt_preview = _format_prompt_preview(prompt_obj)
         answer = generator.generate([prompt_obj])[0]
@@ -279,17 +318,31 @@ def run_simulation(
             f"Context: {' '.join(d['contents'] for d in used_docs)}\nAnswer: {answer}"
         )
         support_verdict = generator.generate([support_prompt])[0].strip().upper()
-        if "UNSUPPORTED" in support_verdict:
+        if re.match(r"^\s*UNSUPPORTED\b", support_verdict):
             retry_q = f"{req.query} key details"
             retry_results, _ = retriever.batch_search([retry_q], num=req.top_k, return_score=True)
-            retry_prompt = prompt_template.get_string(question=req.query, retrieval_result=retry_results[0])
+            retry_candidates = retry_results[0]
+            retry_kept: list[dict[str, Any]] = []
+            for c in retry_candidates:
+                rg_prompt = (
+                    "Is the following passage relevant to answering the question? Reply YES or NO.\n"
+                    f"Question: {req.query}\nPassage: {c['contents']}"
+                )
+                rg_verdict = generator.generate([rg_prompt])[0].strip().upper()
+                if re.match(r"^\s*YES\b", rg_verdict):
+                    retry_kept.append(c)
+            used_docs = retry_kept if retry_kept else retry_candidates
+            retry_prompt = prompt_template.get_string(question=req.query, retrieval_result=used_docs)
             prompt_preview = _format_prompt_preview(retry_prompt)
             answer = generator.generate([retry_prompt])[0]
             trace.append(
                 TraceStep(
                     step="self_critique",
                     status="retried",
-                    detail="Initial draft flagged UNSUPPORTED; re-retrieved and regenerated.",
+                    detail=(
+                        f"Initial draft flagged UNSUPPORTED; re-retrieved with {retry_q!r}, "
+                        f"kept {len(retry_kept)}/{len(retry_candidates)} after relevance re-grading, and regenerated."
+                    ),
                 )
             )
         else:
@@ -299,6 +352,7 @@ def run_simulation(
                     detail="Self-RAG grounding check: SUPPORTED.",
                 )
             )
+        used_indices = [int(d["index"]) for d in used_docs]
 
     # 3. Build unified chunk scores + UMAP 2D projection
     assert retriever.last_query_vec is not None
@@ -307,8 +361,9 @@ def run_simulation(
     assert retriever.last_dense_scores is not None
     assert retriever.last_bm25_scores is not None
 
-    top_order = retriever.last_final_scores.argsort()[::-1][: min(req.top_k, len(docs))]
-    retrieved_indices = {int(i) for i in top_order}
+    if used_indices is None:
+        used_indices = stable_top_k_indices(retriever.last_final_scores, min(req.top_k, len(docs)))
+    retrieved_indices = set(used_indices)
 
     chunk_items = build_chunk_items(
         docs,
@@ -317,7 +372,7 @@ def run_simulation(
         bm25_scores=retriever.last_bm25_scores,
         retrieved_indices=retrieved_indices,
     )
-    retrieved_chunks = [chunk_items[int(i)] for i in top_order]
+    retrieved_chunks = [chunk_items[i] for i in used_indices]
     umap_data = compute_umap_2d(
         retriever.last_query_vec,
         retriever.last_chunk_vecs,
