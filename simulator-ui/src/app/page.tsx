@@ -98,12 +98,15 @@ export default function Home() {
                 Debug, visualize, and master Retrieval-Augmented Generation through hands-on experiments and real-time demonstrations
               </p>
             </div>
-            <div className="flex space-x-4">
+            <div className="flex flex-wrap justify-center gap-3">
               <Button size="lg" className="h-12 px-8 group" asChild>
-                <Link href="/experiment">
-                  Start Experiment
+                <Link href="/playground">
+                  Open Five RAG Playground
                   <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-1" />
                 </Link>
+              </Button>
+              <Button size="lg" variant="outline" className="h-12 px-8" asChild>
+                <Link href="/experiment">Step-by-Step Lab</Link>
               </Button>
             </div>
           </div>

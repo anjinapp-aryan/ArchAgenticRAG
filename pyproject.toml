@@ -38,6 +38,12 @@ eval = [
     # Paired permutation test and Benjamini-Hochberg correction for retrieval sweeps (BSD-3-Clause).
     "scipy>=1.15,<2",
 ]
+playground = [
+    # Optional interactive Five-Architecture RAG Playground API (reuses core src/ directly).
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.32,<1",
+    "networkx>=3.2,<4",
+]
 
 [dependency-groups]
 dev = [

@@ -58,7 +58,8 @@ Both projects are MIT licensed. Their notice is reproduced here:
 | scipy | BSD-3-Clause | Paired permutation test and FDR correction in retrieval sweeps |
 | pydantic, PyYAML | MIT | Config and schema validation |
 | python-dotenv | BSD-3-Clause | Loads `.env` |
-| fastapi, uvicorn, starlette | MIT / BSD-3-Clause | Simulator FastAPI HTTP bridge (`simulator-api/`) |
+| fastapi, uvicorn, starlette | MIT / BSD-3-Clause | Simulator FastAPI HTTP bridge (`simulator-api/`) and optional Playground API (`src/archagenticrag/playground/server.py`) |
+| networkx | BSD-3-Clause | Lightweight in-memory knowledge graph construction and traversal for Graph RAG Playground (`src/archagenticrag/playground/graph_rag.py`) |
 | umap-learn | BSD-3-Clause | 2D embedding-space projection (`simulator-api/`) |
 | bm25s, rank-bm25, faiss-cpu | MIT | Sparse BM25 and dense vector indexing for FlashRAG simulator (`simulator-api/`) |
 
