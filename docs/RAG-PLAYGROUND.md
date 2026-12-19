@@ -157,7 +157,7 @@ npm --prefix simulator-ui run build
 
 ## Known Limitations
 
-- **Docker / Qdrant offline on this host (2026-12-19):** Docker Desktop daemon is not running (`npipe:////./pipe/dockerDesktopLinuxEngine` unavailable, `http://localhost:6333/collections` timed out), so all `18` `-m integration` tests are `BLOCKED`.
+- **Docker / Qdrant integration (2026-12-19):** Verified `PASS` (`18/18` `-m integration` tests passed against `qdrant/qdrant:v1.19.1` on `localhost:6333` with `peps_v1_bge_small_docling_480` and `peps_v1_bge_small_docling_480_hybrid_bm25`, `455` points each; live-Qdrant Playground and `simulator-api` retrieval/prompt-parity/contract probes passed).
 - **Live tests not run:** `4` `-m live` tests are `NOT RUN` to preserve free-tier and judge quota.
 - **Onnxruntime webpack warning:** `npm --prefix simulator-ui run build` succeeds (`16/16` static pages), with one non-fatal webpack warning on `node_modules/onnxruntime-web/dist/ort.min.js` (`Critical dependency: require function is used...`).
 - **FastEmbed sandbox/offline behavior:** In completely air-gapped environments, `fastembed 0.8.1` may fail to resolve Hugging Face Hub snapshots unless running with normal local network/cache resolution.
