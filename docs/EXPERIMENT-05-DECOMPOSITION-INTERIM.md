@@ -1,11 +1,11 @@
 # Experiment 05 (Phase 3.1): Query Decomposition & Controls B1/B2 — Interim Retrieval Report
 
-> **Status: INTERIM — Incomplete Run (`IN PROGRESS`).**
-> - **05 (Query Decomposition):** 39/42 answered; **3 system errors (`C05`, `F02`, `G02`)** pending `resume_eval.py --no-judge`; 13/42 judged (29 pending).
-> - **05-B1 (Control `top_k=8`):** 39/42 answered; **3 system errors (`B02`, `E05`, `F06`)** pending `--no-judge`; 1/42 judged (41 pending).
-> - **05-B2 (Control `MMR`):** 41/42 answered; **1 system error (`F06`)**; answer judging `skipped` by user decision (`eval/experiments.yaml`; partial pre-decision scores in `summary.json` are ignored).
-> - **Current Blocker:** Docker/Qdrant (`localhost:6333`) is offline on this host, blocking `--no-judge` retries of the 7 failed system calls; Tier 2 answer judging additionally requires explicit user approval for judge quota.
-> - **No formal WIN/MIXED/REGRESSION decision is declared for Experiment 05 yet** until `C05`, `F02`, `G02` (which include two primary multi-document/multi-hop targets) are retried and compared on the full 31-item answerable set. **Control B2 (`MMR`) shows a clear interim retrieval regression** on all available paired subsets (`n=26` and `n=30`).
+> **Status: INTERIM — Recovery & Statistical Retrieval Audit Completed (2026-12-20); Live Answer Judging Pending Approval.**
+> - **05 (Query Decomposition):** 39/42 answered; **3 system errors (`C05`, `F02`, `G02`)** — Groq free-tier 429 (`2× TPM`, `1× TPD`); 13/42 judged (29 pending). **Validity caveat:** `decomposition_error` was omitted from frozen `phase3-1-decomposition.yaml`'s `record_keys`, so the `30/39` unsplit items cannot be separated into genuine single-need vs. silent fallback.
+> - **05-B1 (Control `top_k=8`):** 39/42 answered; **3 system errors (`B02`, `E05`, `F06`)** — all Groq free-tier 429 (`TPM`); 1/42 judged (41 pending).
+> - **05-B2 (Control `MMR`):** 41/42 answered; **1 system error (`F06`)** — Groq free-tier 429 (`TPM`); answer judging `skipped` by user decision (`eval/experiments.yaml`; partial pre-decision scores in `summary.json` are ignored).
+> - **Current Blockers:** Live retries require Docker/Qdrant running (`docker compose up -d qdrant`, daemon stopped 2026-12-20) + `GROQ_API_KEY` generator quota + backing up gitignored `eval/results/*/`. Tier 2 answer judging additionally requires explicit user approval for judge quota.
+> - **Retrieval Decision (2026-12-20 deterministic in-memory reproduction + permutation tests):** `05-B2 (MMR)` is a **statistically significant chunk-ranking regression** (`nDCG@4` `p_BH=0.0226` on `n=31`, `m=2` per-metric BH; `p_BH=0.0565` under `m=10` across all chunk tests) despite significantly higher document diversity (`p=0.0002`, `n=30` recorded). `05 (Decomposition)` shows **no meaningful retrieval gain** over `01` (`Recall@8 +0.0179`, `p=0.9997`, `n=28`; `1/27/0` W/T/L) while doubling LLM calls and adding latency/tokens. `05-B1 (top_k=8)` achieves the strongest raw chunk recall (`Recall@8 +0.0968`, `p=0.0593`, `n=31`; discrete sign-flip floor `0.0625` for `d=5`) at 1 LLM call, but doubles context (`+97.8%` chars on `n=31` / `+97.0%` on `n=29` recorded) and fails the §9 on-target share gate on A/B/F.
 
 Design specification: [PHASE-3.1-DESIGN.md](PHASE-3.1-DESIGN.md).
 
@@ -48,6 +48,7 @@ Excluded by `benchmark.py --experiments 01 05 05-B1 05-B2 --k 4 8` due to system
   - Chunk: R@4 `0.560 → 0.560`, R@8 `0.560 → 0.664` (`+0.104`), MRR `0.638 → 0.655` (`+0.017`), nDCG@8 `0.550 → 0.591` (`+0.041`).
 - **`01 vs 05-B2` (`n = 30` paired; excluded: `F06`):**
   - Chunk: R@4 `0.575 → 0.436` (`-0.139`), MRR `0.628 → 0.553` (`-0.075`), nDCG@8 `0.548 → 0.450` (`-0.098`).
+  - Document: R@4 `0.950 → 0.967` (`+0.017`), MRR `0.983 → 0.983`, nDCG@8 `0.946 → 0.947` (`+0.001`). Multi-doc full coverage rose `8/13 → 11/13` (gained `C03`, `D01`, `D03`, `G02`; regressed `C02`; includes 3 Category D items).
 
 ### 2.3 Category Breakdown (`n = 26` four-way paired)
 
@@ -94,3 +95,72 @@ Across the 39 non-errored items in `20261027T015308Z-phase3-1-decomposition-d536
    - `python eval/runners/resume_eval.py eval/results/20261027T011814Z-control-b2-mmr-dc235c8a-ba5af9 --no-judge` (optional if finalizing `05-B2` 42/42)
 3. **Re-run `benchmark.py --experiments 01 05 05-B1 05-B2 --k 4 8`** over all 31 answerable items and record the final Tier 1 retrieval decision.
 4. **Tier 2 (only with explicit user approval for judge quota):** Resume Ragas judging for Experiment `02` (42 pending, best retrieval candidate so far) and/or `05` (29 pending) and `05-B1` (41 pending).
+
+---
+
+## 6. 2026-12-20 Recovery, Reproducibility & Statistical Audit Addendum
+
+### 6.1 Exact Match In-Memory Qdrant Reproduction (Zero Server, Zero LLM)
+
+Re-chunked `data/corpus/peps` (`455` chunks, Docling `HybridChunker`, `max_tokens=480`) and embedded locally with cached `BAAI/bge-small-en-v1.5` ONNX into `QdrantClient(location=":memory:")`:
+
+| Run | Exact Chunk Order Match vs Recorded | Exact Chunk Set Match vs Recorded | Compared (Non-Error Answerable) |
+|---|---:|---:|---:|
+| **01** (`baseline-basic-rag`) | **31/31** | **31/31** | 31 |
+| **05-B1** (`control-b1-topk8`) | **29/29** | **29/29** | 29 |
+| **05-B2** (`control-b2-mmr`) | **30/30** | **30/30** | 30 |
+| **05-replay** (recorded `sub_questions` + `merge_hits`) | **28/28** | **28/28** | 28 |
+
+Retrieval reproduction is **100% deterministic**. Note: `05-replay` replays recorded `sub_questions` for the 28 non-errored answerable items and does **not** substitute for fresh LLM decomposition on `C05`, `F02`, `G02`.
+
+### 6.2 Config Diff & Provenance Corrections
+- `phase3-1-decomposition.yaml` also adds `+ target.record_keys: [sub_questions]` (omitted from §1 table; **`decomposition_error` is NOT recorded**, leaving `30/39` unsplit items ambiguous between genuine single-need vs. silent fallback). Frozen config was NOT modified (`guard.py verify: 14 OK`); any future fresh Exp 05 run should use a new config with `record_keys: [sub_questions, decomposition_error]`.
+- All four original runs started with `git.dirty: true` (`01` at `94f161b0...`; `05`/`05-B1`/`05-B2` at `f5931c31...`); resumes ran across `94f161b0`/`41f6ef80`/`f96c37c4` (`01`, 6 resumes), `f5931c31` dirty / `5396d332` clean (`05`, 2 resumes), and `5396d332` dirty (`05-B1`, 1 resume).
+- Root cause of **all 7 system errors** was **Groq free-tier HTTP 429** on `openai/gpt-oss-120b` (`05`: `C05` TPM, `F02` TPM, `G02` TPD; `05-B1`: `B02`/`E05`/`F06` TPM; `05-B2`: `F06` TPM).
+- **MMR `lambda_mult` latent trap:** `langchain-qdrant==1.1.0` forwards `lambda_mult` straight to Qdrant `models.Mmr(diversity=lambda_mult)`, where `qdrant-client==1.19.1` computes `lambda_ = 1.0 - diversity` (inverted vs. LangChain docs). Because `05-B2` uses the default `0.5` (`1.0 - 0.5 == 0.5`), `05-B2` is **unaffected**; warning documented in `src/archagenticrag/rag/settings.py`.
+
+### 6.3 Statistical Significance (Paired Sign-Flip Permutation Test, 20,000 Resamples, Seed `0`, BH-Adjusted)
+
+Reuses `archagenticrag.evaluation.sweep.paired_p` and `scipy.stats.false_discovery_control`:
+
+**Recorded 4-way paired (`n = 26`; excl. `B02`, `C05`, `F02`, `F06`, `G02`):**
+
+| Exp | Chunk R@4 (Δ, W/T/L, `p`) | Chunk R@8 (Δ, W/T/L, `p`, `p_BH`) | Chunk MRR (Δ, W/T/L, `p`) | Chunk nDCG@8 (Δ, W/T/L, `p`, `p_BH`) | Doc R@8 (Δ) |
+|---|---|---|---|---|---|
+| **01** | `0.5865` | `0.5865` | `0.6731` | `0.5747` | `0.9808` |
+| **05** | `0.5865` (`+0.0000`, 0/26/0, `1.0000`) | `0.6058` (`+0.0192`, 1/25/0, `0.9965`, `0.9965`) | `0.6731` (`+0.0000`, 0/26/0, `1.0000`) | `0.5838` (`+0.0091`, 1/25/0, `0.9965`, `0.9965`) | `0.9808` (`+0.0000`) |
+| **05-B1** | `0.5865` (`+0.0000`, 0/26/0, `1.0000`) | `0.6635` (`+0.0769`, 3/23/0, `0.2416`, `0.3624`) | `0.6786` (`+0.0055`, 1/25/0, `1.0000`) | `0.6040` (`+0.0294`, 3/23/0, `0.2416`, `0.3624`) | `0.9808` (`+0.0000`) |
+| **05-B2** | `0.4455` (`-0.1410`, 0/20/6, `0.0328`) | `0.4455` (`-0.1410`, 0/20/6, `0.0328`, `0.0984`) | `0.5897` (`-0.0833`, 0/21/5, `0.0606`) | `0.4705` (`-0.1042`, 0/19/7, `0.0173`, `0.0519`) | `0.9808` (`+0.0000`) |
+
+**Full in-memory paired reproduction (`n = 31`, zero LLM, zero excluded items):**
+
+| Exp | Chunk R@4 | Chunk R@8 (Δ, W/T/L, `p`, `p_BH`) | Chunk MRR (Δ, W/T/L, `p`, `p_BH`) | Chunk nDCG@4/8 (Δ, W/T/L, `p`, `p_BH`) | Doc R@4/8 (Δ) | Unique Docs | Chars Mean | In-Mem p50 ms |
+|---|---|---|---|---|---|---:|---:|---:|
+| **01** | `0.5887` | `0.5887` | `0.6398` | `0.5626` | `0.9516` | `1.77` | `3,966` | `5.89` |
+| **05-B1** | `0.5887` (`+0.0000`) | `0.6855` (`+0.0968`, 5/26/0, `0.0593`, `0.0593`) | `0.6555` (`+0.0157`, 3/28/0, `0.2504`, `0.2504`) | `@8: 0.6015` (`+0.0389`, 5/26/0, `0.0593`, `0.0593`) | `0.9516` (`+0.0000`) | `2.35` | `7,843` | `5.18` |
+| **05-B2** | `0.4543` (`-0.1344`, `p=0.0450`) | `0.4543` (`-0.1344`, 1/23/7, `0.0450`, `0.0593`) | `0.5672` (`-0.0726`, 1/24/6, `0.0490`, `0.0980`) | `0.4676` (`-0.0950`, 1/22/8, `0.0113`, **`0.0226`**) | `0.9677` (`+0.0161`) | `2.65` | `3,907` | `10.01` |
+
+*Pairwise recorded context/diversity p-values:* `01 vs 05` (`n=28`): unique docs `1.75 → 1.82` (`p=0.4952`), chars `4,016 → 4,615`; `01 vs 05-B1` (`n=29`): unique docs `1.79 → 2.38` (`p=0.0004`), chars `3,867 → 7,619`; `01 vs 05-B2` (`n=30`): unique docs `1.77 → 2.67` (`p=0.0002`), chars `3,929 → 3,884`.
+
+*Multi-doc subset (`n=10`, in-memory repro):* `05-B1` chunk `R@8`: `0.2583 → 0.4083` (`+0.1500`, 3/7/0, `p=0.2500`), doc `R@8`: `0.8500 → 0.8500`; `05-B2` chunk `R@8`: `0.2583 → 0.2083` (`-0.0500`, 1/7/2, `p=1.0000`), doc `R@8`: `0.8500 → 0.9000` (`+0.0500`, 2/7/1, `p=1.0000`).
+
+*Statistical power & multiple-testing caveats:* With small nonzero paired difference counts, the exact two-sided sign-flip test has a discrete floor of `2 / 2^d` — for `05-B1` `R@8` on `n=31` (`d=5`, `5/26/0`), the floor is `0.0625` (20k Monte Carlo `0.0593`), so even a unanimous `5–0` win cannot reach `α=0.05`; on `n=26` (`d=3`), the floor is `0.2500`. BH adjustment mirrors `sweep.py` (`m=2` arms per metric on `n=31`, `m=3` on `n=26`, `m=1` on pairwise). Under a stricter BH correction across all 10 chunk tests (`5 metrics × 2 arms` on `n=31`), `05-B2` `nDCG@4/8` adjusts to `p_BH=0.0565`; note also that `nDCG@4` and `nDCG@8` are identical duplicate tests for `top_k=4` arms (`05-B2`).
+
+*End-to-end latency & token cost (all 42 items for run totals; non-error items for per-item means/latency):* `01` `p50=6.92s`, `42` LLM calls, `54,192` tok (`1,290.3` tok/answered item); `05` `p50=11.16s`, `84` total calls (`78` non-error + `6` partial decomp), `77,387` total tok (`75,728` non-error = `1,941.7` tok/answered item, **`+50.5%`**); `05-B1` `p50=16.37s`, `42` total calls (`39` non-error), `85,308` tok (`2,187.4` tok/answered item, **`+69.5%`**); `05-B2` `p50=1.11s`, `42` total calls (`41` non-error), `52,523` tok (`1,281.1` tok/answered item, **`-0.7%`**; mean `5.25s`, `p95=24.42s`). Cost USD is `null` (`eval/pricing.yaml` has `prices: []`).
+
+### 6.4 Remaining Answer Evaluation & Quota Estimate (Approval Required — Zero Live Calls Made)
+
+| Experiment | Errored Items (Gen Retry) | Est. Gen Tokens (Retry) | Pending Non-Error Items | Missing Metric Slots | Est. Total Metric Slots (incl. Errored) | Judge Model |
+|---|---|---:|---:|---:|---:|---|
+| **01** | 0 | 0 | 3 (finalized) | 6 | 6 | `groq / qwen/qwen3.8-27b` |
+| **05** | 3 (`C05, F02, G02`) | ~5,825 | 26 | 99 | **114** | `groq / qwen/qwen3.8-27b` |
+| **05-B1** | 3 (`B02, E05, F06`) | ~6,562 | 38 | 163 | **174** | `groq / qwen/qwen3.8-27b` |
+| **05-B2** | 1 (`F06`) | ~1,281 | 41 (`SKIPPED`) | 134 | 139 (`SKIPPED`) | skipped by decision |
+
+**Recommendation:** Do **not** spend scarce judge quota completing `05` or `05-B2` first — prioritize **Experiment 02 (Hybrid BM25+RRF)** judging (42 pending, best retrieval arm so far). Only retry `05` (`C05, F02, G02`) and `05-B1` (`B02, E05, F06`) with `--no-judge` if full 31-item archival completeness is desired (and for any fresh `05` rerun, use a new config recording `decomposition_error`).
+
+### 6.5 Offline Remediation Applied (2026-12-20)
+- `src/archagenticrag/evaluation/resume.py`: preserve existing valid metrics on scorer-level exceptions during partial resume.
+- `src/archagenticrag/evaluation/benchmark.py`: align `pass` count with `finished` (`not pending`) items so `IN PROGRESS` pass rates cannot exceed `1.0`.
+- `src/archagenticrag/rag/settings.py`: enforce `decomposition.max_context_chunks >= retrieval.top_k` and document the `langchain-qdrant==1.1.0` MMR `lambda_mult` inversion trap.
+- Added regression tests in `tests/evaluation/test_resume.py`, `tests/evaluation/test_benchmark.py`, and `tests/rag/test_decompose_rag.py`.

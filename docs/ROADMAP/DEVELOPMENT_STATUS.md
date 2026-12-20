@@ -33,12 +33,12 @@
 
 | ID | Name / Scope | Code | Run Status (`eval/results/`) | Retrieval Result (Tier 1) | Answer Result (Tier 2) | Report / Design |
 |---|---|---|---|---|---|---|
-| **01** | Basic RAG (Frozen Baseline) | Done | `COMPLETE` (42/42, 0 err, 3 finalized gaps) | Baseline (`R@4 0.589`, `MRR 0.640`, n=31) | `27/42` pass, Faith `0.847`, Corr `0.724` | [PHASE-2-BASELINE-RESULTS.md](../PHASE-2-BASELINE-RESULTS.md) |
+| **01** | Basic RAG (Frozen Baseline) | Done | `COMPLETE` (42/42, 0 err, 6 missing metric values across 3 finalized items) | Baseline (`R@4 0.589`, `MRR 0.640`, n=31) | `27/42` pass, Faith `0.847`, Corr `0.724` | [PHASE-2-BASELINE-RESULTS.md](../PHASE-2-BASELINE-RESULTS.md) |
 | **02** | Hybrid Retrieval (dense + BM25, RRF) | Done | `IN PROGRESS` (42/42 answered, 0 err; 42 judge pending) | **WIN** (`R@4 0.680`, `MRR 0.761`, n=31) | `NOT RUN` (awaiting user judge approval) | [EXPERIMENT-02-HYBRID-RETRIEVAL.md](../EXPERIMENT-02-HYBRID-RETRIEVAL.md) |
 | **03** | Hybrid + Cross-Encoder Reranking | Done | `IN PROGRESS` (42/42 answered, 0 err; 42 judge pending) | **REGRESSION** vs 02 (`R@4 0.648`, `MRR 0.691`, n=31) | `NOT RUN` (not prioritized over 02) | [EXPERIMENT-03-RERANKING.md](../EXPERIMENT-03-RERANKING.md) |
-| **05** | Multi-Query Decomposition (Phase 3.1) | Done | `IN PROGRESS` (39/42 answered, **3 err: C05, F02, G02**; 13 judged, 29 pending) | **INTERIM** (`R@8 0.634` vs `0.616` at n=28; incomplete until errors retried) | `IN PROGRESS` (n=12; non-comparable) | [EXPERIMENT-05-DECOMPOSITION-INTERIM.md](../EXPERIMENT-05-DECOMPOSITION-INTERIM.md) |
-| **05-B1** | Control B1 (`top_k=8`) | Done | `IN PROGRESS` (39/42 answered, **3 err: B02, E05, F06**; 1 judged, 41 pending) | **INTERIM** (`R@8 0.664` vs `0.560` at n=29; beats 05 on n=26) | `IN PROGRESS` (n=1) | [EXPERIMENT-05-DECOMPOSITION-INTERIM.md](../EXPERIMENT-05-DECOMPOSITION-INTERIM.md) |
-| **05-B2** | Control B2 (`MMR`, `fetch_k=20`) | Done | `RETRIEVAL ONLY` (41/42 answered, **1 err: F06**; judging `skipped`, partial pre-decision scores ignored) | **INTERIM REGRESSION** (`R@4 0.436` vs `0.575` at n=30) | `SKIPPED` (user decision 2026-10-27) | [EXPERIMENT-05-DECOMPOSITION-INTERIM.md](../EXPERIMENT-05-DECOMPOSITION-INTERIM.md) |
+| **05** | Multi-Query Decomposition (Phase 3.1) | Done | `IN PROGRESS` (39/42 answered, **3 err: C05, F02, G02**; 13 judged, 29 pending; `decomposition_error` not recorded) | **NO GAIN** (`R@8 +0.018`, `p=0.9997`, n=28; `28/28` in-mem replay exact) | `IN PROGRESS` (n=12; non-comparable) | [EXPERIMENT-05-DECOMPOSITION-INTERIM.md](../EXPERIMENT-05-DECOMPOSITION-INTERIM.md) |
+| **05-B1** | Control B1 (`top_k=8`) | Done | `IN PROGRESS` (39/42 answered, **3 err: B02, E05, F06**; 1 judged, 41 pending) | **MIXED** (`R@8 +0.097`, `p=0.0593`, n=31 in-mem exact; 2× context, fails §9 on-target gate) | `IN PROGRESS` (n=1) | [EXPERIMENT-05-DECOMPOSITION-INTERIM.md](../EXPERIMENT-05-DECOMPOSITION-INTERIM.md) |
+| **05-B2** | Control B2 (`MMR`, `fetch_k=20`) | Done | `RETRIEVAL ONLY` (41/42 answered, **1 err: F06**; judging `skipped`, partial pre-decision scores ignored) | **REGRESSION** (`nDCG@4 -0.095`, `p_BH=0.0226` `n=31` `m=2` BH; doc diversity up `p=0.0002` `n=30`) | `SKIPPED` (user decision 2026-10-27) | [EXPERIMENT-05-DECOMPOSITION-INTERIM.md](../EXPERIMENT-05-DECOMPOSITION-INTERIM.md) |
 | **04** | Query Rewrite | Not started | `NOT RUN` | Deferred (`DEFER / NO-GO now`: resolve `02`/`05` first; narrow `F03`/`F04` target) | — | [EXPERIMENT-04-QUERY-REWRITE-AUDIT.md](../EXPERIMENT-04-QUERY-REWRITE-AUDIT.md) |
 | **06** | CRAG (Corrective RAG) | Not started | `NOT RUN` | — | — | Preliminary reuse audit done; queued after 04/05 |
 | **07** | Adaptive RAG | Not started | `NOT RUN` | — | — | Queued (P2) |
@@ -81,10 +81,12 @@
 
 ## 4. Test & Verification Status (Latest Observed)
 
-**2026-12-20 (Current-Turn Verification — Integration Checkpoint & Exp 05 Audit):**
+**2026-12-20 (Current-Turn Verification — Exp 05 Recovery & Statistical Audit):**
 - **Frozen artifacts (`guard.py verify`):** `PASS` (`14 OK, 0 MISMATCH, 0 SKIPPED`).
-- **Docker / Qdrant check:** Docker client `29.5.3` installed; daemon stopped (`npipe:////./pipe/dockerDesktopLinuxEngine` unavailable, `localhost:6333` unreachable) — integration tests not re-run this turn.
-- **Offline / Live pytest suites:** `NOT RUN` this turn.
+- **Offline tests (`root .venv`):** `PASS` — `493 passed, 15 skipped, 22 deselected` (`23.45s`; the 15 skipped are `tests/ai_development/test_git_hook.py`, which require `git` and `sh` in the shell environment; the 22 deselected are `18` integration + `4` live — `NOT RUN`).
+- **In-memory Qdrant retrieval-only reproduction (zero server, zero LLM):** `PASS` — `455` chunks; exact chunk order & set match vs recorded runs: `01` `31/31`, `05-B1` `29/29`, `05-B2` `30/30`, `05-replay` `28/28`.
+- **Docker / Qdrant check:** daemon stopped (`localhost:6333` unreachable) — `-m integration` (`18`) `BLOCKED` / `NOT RUN`.
+- **Live tests (`-m live`, `4`):** `NOT RUN` (no live LLM or judge quota spent).
 
 **2026-12-19 (Previously Verified — `2bb0d19` Offline QA Gate + Live Qdrant Integration recorded in `2ddbd99`):**
 - **Offline tests (`root .venv`, `526` collected, on `2bb0d19`):** `PASS` — `504` passed (`489` non-hook incl. `43` in `tests/playground/` + `15` in `tests/ai_development/test_git_hook.py` run with Git bin on PATH outside sandbox), `0` failed, `22` deselected (`18` integration + `4` live).
@@ -113,3 +115,4 @@
 | 2026-12-05 | Milestone 1 | Fixed non-fallback HTTP error body redaction in `provider_fallback.py`, added `sparse_embeddings`/`encoder` & error recording parity in `decompose_rag.py`, synced studio/docs/registry. |
 | 2026-12-05 | Milestone 2 | Completed Experiment 04 audit (`DEFER now`; architectural blueprint ready if later authorized) and prerequisite decision matrix in `EXPERIMENT-04-QUERY-REWRITE-AUDIT.md`. |
 | 2026-12-20 | Audit | Reconciled doc checkpoint after `2ddbd99` (labelled 2026-12-05 historical test block, noted Docker daemon stopped on 2026-12-20, separated current-turn vs previously verified results). Audited `05`, `05-B1`, `05-B2` directly from `items.jsonl`/`manifest.json`: all 7 system errors were Groq 429 TPM/TPD (not Qdrant); `05` & `05-B1` recommended `RETRY AFTER FIX` (backup gitignored `eval/results/*/`, start Qdrant, `--no-judge` with Groq generator approval), `05-B2` `DEFER`. |
+| 2026-12-20 | Exp 05 Recovery | Reproduced `01` (31/31), `05-B1` (29/29), `05-B2` (30/30), and `05-replay` (28/28) 100% identically in-memory (zero server, zero LLM). Ran paired permutation tests + BH correction: `05-B2 (MMR)` is a statistically significant chunk regression (`nDCG@4 p_BH=0.0226`) despite higher doc diversity (`p=0.0002`); `05` shows no gain (`R@8 p=0.9997`) + missing `decomposition_error` recording; `05-B1` borderline (`R@8 p=0.0593`, 2× context). Fixed `resume.py` metric wipe on scorer error, `benchmark.py` pending `PASS` skew, and `settings.py` `max_context_chunks >= top_k` validation. |

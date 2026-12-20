@@ -69,6 +69,9 @@ class RetrievalSettings(_Strict):
     # "similarity" = dense top-k (the baseline). "mmr" = maximal marginal relevance, used only by
     # the Phase 3.1 control B2 (docs/PHASE-3.1-DESIGN.md).
     search_type: Literal["similarity", "mmr"] = "similarity"
+    # Note: do NOT expose lambda_mult naively — langchain-qdrant==1.1.0 forwards it directly to
+    # Qdrant's Mmr(diversity=lambda_mult), where qdrant-client interprets lambda_ = 1.0 - diversity.
+    # At the default 0.5 both interpretations agree (1.0 - 0.5 == 0.5), so control B2 is unaffected.
     fetch_k: int | None = Field(default=None, ge=1, le=200)  # MMR candidate pool; MMR only
     embedding_dimension: int = Field(ge=1)
     qdrant: QdrantSettings
@@ -152,6 +155,12 @@ class RAGSettings(_Strict):
         # The merge caps the context, so the first query's neighbours would push out sub-question hits.
         if self.decomposition is not None and self.retrieval.neighbor_window is not None:
             raise ValueError("retrieval.neighbor_window is not supported with system.decomposition")
+        return self
+
+    @model_validator(mode="after")
+    def _max_context_chunks_covers_top_k(self) -> RAGSettings:
+        if self.decomposition is not None and self.decomposition.max_context_chunks < self.retrieval.top_k:
+            raise ValueError("decomposition.max_context_chunks must be >= retrieval.top_k")
         return self
 
     @model_validator(mode="after")

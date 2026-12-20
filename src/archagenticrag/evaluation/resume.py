@@ -43,15 +43,20 @@ def is_daily_quota_error(message: str | None) -> bool:
 
 
 def failed_metrics(record: dict[str, Any]) -> list[str] | None:
-    """Metric names to re-score; None means score everything (no or broken scoring)."""
+    """Metric names to re-score; None means score everything (no or wholly broken scoring)."""
     metrics = record.get("metrics") or {}
-    if not metrics or "_scorer" in metrics:
+    if not metrics:
         return None
-    return [name for name, m in metrics.items() if m.get("value") is None and m.get("error")]
+    failed = [name for name, m in metrics.items() if name != "_scorer" and m.get("value") is None and m.get("error")]
+    if "_scorer" in metrics:
+        return failed or None
+    return failed
 
 
 def pending(record: dict[str, Any]) -> bool:
     if record.get("error"):
+        return True
+    if "_scorer" in (record.get("metrics") or {}):
         return True
     names = failed_metrics(record)
     return names is None or bool(names)
@@ -158,14 +163,28 @@ async def resume_evaluation(
                 )
             if judge_calls:
                 record.setdefault("judge_provider_calls", []).extend(judge_calls)
-        except Exception as exc:  # scorer-level failure: record, keep going
-            record["metrics"] = {"_scorer": {"value": None, "reason": None, "error": f"{type(exc).__name__}: {exc}"}}
+        except Exception as exc:  # scorer-level failure: record, preserve existing valid metrics
+            metrics = record.get("metrics")
+            if not isinstance(metrics, dict):
+                metrics = {}
+                record["metrics"] = metrics
+            metrics["_scorer"] = {
+                "value": None,
+                "reason": None,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
             outcomes = []
         else:
-            if only is None:
-                record["metrics"] = {}
+            metrics = record.get("metrics")
+            if not isinstance(metrics, dict):
+                metrics = {}
+                record["metrics"] = metrics
+            if only is None and "_scorer" not in metrics:
+                metrics = {}
+                record["metrics"] = metrics
+            metrics.pop("_scorer", None)
             for o in outcomes:
-                record["metrics"][o.name] = o.to_dict()
+                metrics[o.name] = o.to_dict()
             session["rescored_metrics"][g.id] = [o.name for o in outcomes if o.value is not None]
         _write_items(run_dir, records)
         _write_json(run_dir / "manifest.json", manifest)
