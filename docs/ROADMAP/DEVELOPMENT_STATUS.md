@@ -1,7 +1,7 @@
 # ArchAgenticRAG — Development Status & Living Roadmap
 
-> **Last updated:** 2026-12-19
-> **Branch:** `feat/rag-simulator` (final RAG Playground QA & remediation verified 2026-12-19; local commit prepared, not pushed). PR #1 state was last checked on 2026-12-05 — do not merge without approval
+> **Last updated:** 2026-12-20
+> **Branch:** `feat/rag-simulator` (Qdrant integration checkpoint `2ddbd99` synced with `origin/feat/rag-simulator`; follow-up doc accuracy & Exp 05 audit checkpoint committed locally, not pushed). PR #1 state was last checked on 2026-12-05 — do not merge without approval
 > **Baseline fingerprint:** `63bf3b5f990cc9e5` (`guard.py verify`: `14 OK, 0 MISMATCH, 0 SKIPPED`)
 
 ---
@@ -13,13 +13,13 @@
 
 - **2026-12-07:** Retrieval sweep and optional `retrieval.prefetch_k` implemented ([RETRIEVAL-SWEEP.md](../RETRIEVAL-SWEEP.md)); OSS decisions recorded ([OSS_REUSE_DECISIONS.md](../architecture/OSS_REUSE_DECISIONS.md)). Retrieval screening can now run without Qdrant. Experiment 02's metrics depend on how equal RRF scores are ordered ([REPRODUCIBILITY-EXP02.md](../REPRODUCIBILITY-EXP02.md)).
 - **2026-12-07 (later):** `fusion: client_rrf`, `dense_weight` and `neighbor_window` added; Experiment 12 (256-token chunks) [INCONCLUSIVE](../EXPERIMENT-12-CHUNK-256.md); [consolidation analysis](../architecture/RETRIEVAL_CONSOLIDATION.md) written, no refactor.
-- **2026-12-19:** **RAG Playground** milestone completed and remediated ([RAG-PLAYGROUND.md](../RAG-PLAYGROUND.md)): fixed `simulator-api` collection mismatch (`peps_v1_bge_small_docling_480`), `adaptive`/`self_rag` UI-vs-LLM evidence parity & strict verdict parsing (with retry re-grading), tie ordering, payload bounds/CORS/500 redaction, `/api/chat` 422 handling & direct-payload allowlist, and `simulator-ui` ESLint/TS/Next.js build errors; fixed independent-review findings (`0 BLOCKER`, `5 HIGH` fixed, `7 MEDIUM` fixed, `2 LOW` fixed): construction-time single-provider `timeout`/`max_retries`, Graph `qdrant` backfill corpus isolation, partial-corpus/mismatched-collection qrels rejection, `_INDEX_CACHE` eviction race, Graph labeled relationship facts & `context_chars` accounting, `redact_secrets()` coverage across error paths & env values, Agentic retry call-budget guard (`calls + 4 > max_calls`) & consistent budget degradation, pre-expansion rank diffing & content-hash fallback chunk IDs, per-card comparison provider mismatch badge, `"fallback"` trace/diagram badges, `QdrantClient` close in `_try_qdrant_chunks`, and non-JSON rebuild guard. **Verdict: COMPLETE (offline + Qdrant integration verified; live tests NOT RUN).**
+- **2026-12-19:** **RAG Playground** milestone completed and remediated ([RAG-PLAYGROUND.md](../RAG-PLAYGROUND.md)): fixed `simulator-api` collection mismatch (`peps_v1_bge_small_docling_480`), `adaptive`/`self_rag` UI-vs-LLM evidence parity & strict verdict parsing (with retry re-grading), tie ordering, payload bounds/CORS/500 redaction, `/api/chat` 422 handling & direct-payload allowlist, and `simulator-ui` ESLint/TS/Next.js build errors; fixed independent-review findings (`0 BLOCKER`, `5 HIGH` fixed, `7 MEDIUM` fixed, `2 LOW` fixed): construction-time single-provider `timeout`/`max_retries`, Graph `qdrant` backfill corpus isolation, partial-corpus/mismatched-collection qrels rejection, `_INDEX_CACHE` eviction race, Graph labeled relationship facts & `context_chars` accounting, `redact_secrets()` coverage across error paths & env values, Agentic retry call-budget guard (`calls + 4 > max_calls`) & consistent budget degradation, pre-expansion rank diffing & content-hash fallback chunk IDs, per-card comparison provider mismatch badge, `"fallback"` trace/diagram badges, `QdrantClient` close in `_try_qdrant_chunks`, and non-JSON rebuild guard. **Verdict: COMPLETE (offline + Qdrant integration verified 2026-12-19 for `naive`, `advanced`, `graph` isolated backfill, and `simulator-api` — not all five independently; daemon stopped 2026-12-20; live tests NOT RUN; see §4).**
 
 ### Major workstreams
 
 | # | Workstream | State |
 |---|---|---|
-| W1 | Evaluation backlog (retries for 05, 05-B1, 05-B2; judging) | Blocked: Qdrant server down; judging needs approval |
+| W1 | Evaluation backlog (retries for 05, 05-B1, 05-B2; judging) | Root cause verified 2026-12-20: original failures were Groq free-tier 429 limits (not Qdrant). Retries need Qdrant started (stopped on 2026-12-20) + `GROQ_API_KEY` + backup of gitignored `eval/results/*/`; judging needs separate approval |
 | W2 | Retrieval optimization (sweep, fusion depth) | Sweep, fusion depth, weighted fusion and neighbour window done; no gain shown beyond adding context |
 | W3 | Pre-registered follow-up: 256-token chunks with hybrid retrieval | Experiment 12 run in memory: INCONCLUSIVE |
 | W4 | Query transformation (rewrite, multi-query, HyDE) | Not started: needs LLM calls |
@@ -55,12 +55,12 @@
 ### P0 — Safety, Foundations & Critical Blockers
 - **[DONE in Milestone 1]** Non-fallback HTTP error body redaction in `src/archagenticrag/provider_fallback.py` (401/403/400/404/422 echoed keys redacted before returning to OpenAI SDK).
 - **[DONE in Milestone 1]** `decompose_rag.build_graph` parity (`sparse_embeddings`, `encoder`, `eval_metadata["reranker"]`, non-`SubQuestions` error recording).
-- **[READY — Qdrant Up]** Docker Desktop / Qdrant (`qdrant/qdrant:v1.19.1` on `localhost:6333`) verified healthy 2026-12-19 (`peps_v1_bge_small_docling_480` and `peps_v1_bge_small_docling_480_hybrid_bm25`, `455` points each); `-m integration` tests pass (`18/18`).
+- **[INFRA — Verified 2026-12-19; stopped 2026-12-20]** Docker client `29.5.3` / Qdrant (`qdrant/qdrant:v1.19.1` on `localhost:6333`) verified healthy 2026-12-19 (`peps_v1_bge_small_docling_480` and `peps_v1_bge_small_docling_480_hybrid_bm25`, `455` points each); `-m integration` tests passed (`18/18`). On 2026-12-20, Docker Desktop daemon was stopped (`localhost:6333` unreachable); run `docker compose up -d qdrant` before Qdrant-dependent runs.
 - **[APPROVAL GATE]** PR #1 (`feat/experiment-lab-hybrid-fallback` → `main`) is `OPEN`; do not merge or push without explicit user approval.
 
 ### P1 — Existing Incomplete Work & Prerequisite Decisions
 - **[DONE in Milestone 1]** Interim retrieval report for Phase 3.1 (`05`) + Controls (`05-B1`, `05-B2`) and stale doc/registry sync.
-- **[UNBLOCKED — Qdrant Up]** Retry failed system calls via `resume_eval.py --no-judge` for `05` (`C05`, `F02`, `G02`), `05-B1` (`B02`, `E05`, `F06`), and `05-B2` (`F06`) when authorized.
+- **[RETRY AFTER FIX — Approval + Qdrant]** Retry failed system calls via `resume_eval.py --no-judge` for `05` (`C05`, `F02`, `G02`; 6 logical Groq calls) and `05-B1` (`B02`, `E05`, `F06`; 3 logical Groq calls); `05-B2` (`F06`; 1 logical Groq call) is `DEFER` (optional, judging skipped). Original errors were Groq 429 TPM/TPD (not Qdrant). Back up gitignored `eval/results/*/` outside `eval/results/` first (in-place mutation), start Qdrant, and pause ≥60s between `05` and `05-B1` (TPM budget).
 - **[APPROVAL GATE — Judge Quota]** Decide whether to spend free-tier judge quota (`resume_eval.py`) on `02` Hybrid (42 pending — strongest retrieval arm), `05` (29 pending), and/or `05-B1` (41 pending).
 - **[DONE in Milestone 2]** Formal Reuse Audit, Architecture Review & Experiment Design for **Experiment 04 (Query Rewrite)** ([EXPERIMENT-04-QUERY-REWRITE-AUDIT.md](../EXPERIMENT-04-QUERY-REWRITE-AUDIT.md)): verdict **DEFER now** (narrow 2-item `F03`/`F04` target; resolve `05` retries and `02` judging decision first).
 
@@ -81,16 +81,22 @@
 
 ## 4. Test & Verification Status (Latest Observed)
 
-**2026-12-19 (RAG Playground — Final QA Gate + Live Qdrant Integration):**
-- **Offline tests (`root .venv`, `526` collected):** `PASS` — `504` passed (`489` non-hook incl. `43` in `tests/playground/` + `15` in `tests/ai_development/test_git_hook.py` run with Git bin on PATH outside sandbox), `0` failed, `22` deselected (`18` integration + `4` live).
+**2026-12-20 (Current-Turn Verification — Integration Checkpoint & Exp 05 Audit):**
+- **Frozen artifacts (`guard.py verify`):** `PASS` (`14 OK, 0 MISMATCH, 0 SKIPPED`).
+- **Docker / Qdrant check:** Docker client `29.5.3` installed; daemon stopped (`npipe:////./pipe/dockerDesktopLinuxEngine` unavailable, `localhost:6333` unreachable) — integration tests not re-run this turn.
+- **Offline / Live pytest suites:** `NOT RUN` this turn.
+
+**2026-12-19 (Previously Verified — `2bb0d19` Offline QA Gate + Live Qdrant Integration recorded in `2ddbd99`):**
+- **Offline tests (`root .venv`, `526` collected, on `2bb0d19`):** `PASS` — `504` passed (`489` non-hook incl. `43` in `tests/playground/` + `15` in `tests/ai_development/test_git_hook.py` run with Git bin on PATH outside sandbox), `0` failed, `22` deselected (`18` integration + `4` live).
 - **`simulator-api` tests:** `PASS` — `13 passed, 40 warnings` (`16.49s`; pre-existing library warnings from FastAPI/FlashRAG/UMAP).
 - **`simulator-ui` checks:** unit tests `PASS` (`12/12` via `node --test`), ESLint `PASS` (`No ESLint warnings or errors`), `tsc --noEmit` `PASS`, `next build` `PASS` (`16/16` static pages; 1 non-fatal `onnxruntime-web` webpack warning).
 - **Integration tests (`-m integration`, `18` collected):** `PASS` — `18 passed, 508 deselected` (`54.18s`) against `qdrant/qdrant:v1.19.1` (`localhost:6333`; `peps_v1_bge_small_docling_480` and `peps_v1_bge_small_docling_480_hybrid_bm25`, `455` points each).
-- **Live-Qdrant Playground & `simulator-api` validation (stub LLM, zero quota):** `PASS` — verified `naive`, `advanced`, `graph` (isolated backfill), strict qrels collection mismatch rejection, `simulator-api` Qdrant retrieval (`32` chunks, top `3` from `pep-0518`), prompt-vs-evidence parity (FlashRAG `Title: <line1>) <body>` format), non-retrieved exclusion, `umap.chunks` alignment, and `POST /api/simulate` HTTP `200` contract.
+- **Live-Qdrant Playground & `simulator-api` validation (stub LLM, zero quota):** `PASS` — verified `naive`, `advanced`, `graph` (isolated backfill), strict qrels collection mismatch rejection, `simulator-api` Qdrant retrieval (`32` chunks, top `3` from `pep-0518`), prompt-vs-evidence parity (FlashRAG `Title: <line1>) <body>` format), non-retrieved exclusion, `umap.chunks` alignment, and `POST /api/simulate` HTTP `200` contract (not all five Playground architectures independently validated against live Qdrant).
 - **Live tests (`-m live`, `4` collected):** `NOT RUN` (avoids free-tier / judge quota spend).
 - **Frozen artifacts (`guard.py verify`):** `PASS` (`14 OK, 0 MISMATCH, 0 SKIPPED`).
 - **Secret scan:** `PASS` (`0` value matches in repo & `eval/results`, `0` key-pattern hits in changed/untracked files, `test_secret_scanning.py` passed).
 
+**2026-12-05 (Historical — Milestone 1, superseded by 2026-12-19 above):**
 - **Offline tests:** `PASS` (`418 passed, 0 failed, 0 skipped; 22 deselected = NOT RUN` via `$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH; .venv/Scripts/python -m pytest -q` with `BypassSandbox: true`; note on Windows, `asyncio` loopback sockets hang/fail inside network-isolated sandbox mode).
 - **Integration tests (`-m integration`):** `BLOCKED` (Qdrant unreachable at `http://localhost:6333`; `4 passed, 14 skipped, 422 deselected` — all 14 Qdrant-dependent tests skipped).
 - **Live tests (`-m live`):** `NOT RUN` (`4/440` tests collected; requires Qdrant + free-tier API quota).
@@ -106,3 +112,4 @@
 | 2026-12-05 | Milestone 1 | Diagnosed `05` dense collapse on `C03` despite accurate sub-question split; confirmed `05-B2` (`MMR`) interim retrieval regression (`R@4 0.436` vs `0.575`). |
 | 2026-12-05 | Milestone 1 | Fixed non-fallback HTTP error body redaction in `provider_fallback.py`, added `sparse_embeddings`/`encoder` & error recording parity in `decompose_rag.py`, synced studio/docs/registry. |
 | 2026-12-05 | Milestone 2 | Completed Experiment 04 audit (`DEFER now`; architectural blueprint ready if later authorized) and prerequisite decision matrix in `EXPERIMENT-04-QUERY-REWRITE-AUDIT.md`. |
+| 2026-12-20 | Audit | Reconciled doc checkpoint after `2ddbd99` (labelled 2026-12-05 historical test block, noted Docker daemon stopped on 2026-12-20, separated current-turn vs previously verified results). Audited `05`, `05-B1`, `05-B2` directly from `items.jsonl`/`manifest.json`: all 7 system errors were Groq 429 TPM/TPD (not Qdrant); `05` & `05-B1` recommended `RETRY AFTER FIX` (backup gitignored `eval/results/*/`, start Qdrant, `--no-judge` with Groq generator approval), `05-B2` `DEFER`. |

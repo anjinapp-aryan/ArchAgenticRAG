@@ -157,7 +157,7 @@ npm --prefix simulator-ui run build
 
 ## Known Limitations
 
-- **Docker / Qdrant integration (2026-12-19):** Verified `PASS` (`18/18` `-m integration` tests passed against `qdrant/qdrant:v1.19.1` on `localhost:6333` with `peps_v1_bge_small_docling_480` and `peps_v1_bge_small_docling_480_hybrid_bm25`, `455` points each; live-Qdrant Playground and `simulator-api` retrieval/prompt-parity/contract probes passed).
+- **Docker / Qdrant integration (previously verified 2026-12-19; daemon stopped on 2026-12-20):** Verified `PASS` on 2026-12-19 (`18/18` `-m integration` tests passed in `54.18s` against `qdrant/qdrant:v1.19.1` on `localhost:6333`, Docker client `29.5.3`, with `peps_v1_bge_small_docling_480` and `peps_v1_bge_small_docling_480_hybrid_bm25`, `455` points each). Live-Qdrant stub-LLM probes verified `naive`, `advanced`, `graph` (isolated backfill), strict qrels collection mismatch rejection, prompt parity, and `simulator-api` retrieval/prompt-parity/HTTP `200` contract — **not** independent live-Qdrant execution of all five architectures. On 2026-12-20, the Docker Desktop daemon was stopped on this host (`localhost:6333` unreachable), so integration tests were not re-run.
 - **Live tests not run:** `4` `-m live` tests are `NOT RUN` to preserve free-tier and judge quota.
 - **Onnxruntime webpack warning:** `npm --prefix simulator-ui run build` succeeds (`16/16` static pages), with one non-fatal webpack warning on `node_modules/onnxruntime-web/dist/ort.min.js` (`Critical dependency: require function is used...`).
 - **FastEmbed sandbox/offline behavior:** In completely air-gapped environments, `fastembed 0.8.1` may fail to resolve Hugging Face Hub snapshots unless running with normal local network/cache resolution.
