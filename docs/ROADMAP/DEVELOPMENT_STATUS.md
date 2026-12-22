@@ -1,7 +1,7 @@
 # ArchAgenticRAG — Development Status & Living Roadmap
 
 > **Last updated:** 2026-12-20
-> **Branch:** `feat/rag-simulator` (Qdrant integration checkpoint `2ddbd99` synced with `origin/feat/rag-simulator`; follow-up doc accuracy & Exp 05 audit checkpoint committed locally, not pushed). PR #1 state was last checked on 2026-12-05 — do not merge without approval
+> **Branch:** `feat/rag-simulator` (synced with `origin/feat/rag-simulator` at `453fb7d`). PR #1 state was last checked on 2026-12-05 — do not merge without approval
 > **Baseline fingerprint:** `63bf3b5f990cc9e5` (`guard.py verify`: `14 OK, 0 MISMATCH, 0 SKIPPED`)
 
 ---

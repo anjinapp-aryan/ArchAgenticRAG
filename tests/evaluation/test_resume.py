@@ -187,3 +187,31 @@ async def test_resume_scorer_exception_preserves_existing_valid_metrics(mini_rep
     assert recovered["faithfulness"]["value"] == 1.0
     assert recovered["answer_relevancy"] == before["answer_relevancy"]
     assert session["still_pending_items"] == 0
+
+
+def test_write_json_is_atomic_and_leaves_no_tmp(tmp_path):
+    from archagenticrag.evaluation.resume import _write_json
+
+    target = tmp_path / "manifest.json"
+    _write_json(target, {"ok": True})
+    assert json.loads(target.read_text(encoding="utf-8")) == {"ok": True}
+    assert not (tmp_path / "manifest.json.tmp").exists()
+
+
+async def test_resume_records_judge_provider_calls_on_scorer_exception(mini_repo):
+    from archagenticrag.provider_fallback import _calls
+
+    root, config_path = mini_repo()
+    run_dir = _run(root, config_path, scorer=QuotaScorer({"Q1": {"faithfulness"}}, error=MINUTE))
+
+    class RecordingBoomScorer(FakeScorer):
+        async def score(self, item, answer, contexts, only=None, stop=None):
+            calls = _calls.get()
+            assert calls is not None
+            calls.append({"role": "judge", "outcome": "error", "attempts": []})
+            raise RuntimeError("boom after call")
+
+    await resume_evaluation(run_dir, repo_root=root, target=fake_target(), scorer=RecordingBoomScorer())
+    q1 = _items(run_dir)["Q1"]
+    assert q1["judge_provider_calls"] == [{"role": "judge", "outcome": "error", "attempts": []}]
+    assert "RuntimeError: boom after call" in q1["metrics"]["_scorer"]["error"]

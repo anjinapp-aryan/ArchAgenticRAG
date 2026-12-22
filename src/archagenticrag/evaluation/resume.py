@@ -71,7 +71,9 @@ def _write_items(run_dir: Path, records: list[dict[str, Any]]) -> None:
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
-    path.write_text(json.dumps(data, indent=2, default=str) + "\n", encoding="utf-8")
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, default=str) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
 
 
 async def resume_evaluation(
@@ -161,8 +163,6 @@ async def resume_evaluation(
                 outcomes = await scorer.score(
                     g, record["answer"], record["contexts"], only=only, stop=lambda o: is_daily_quota_error(o.error)
                 )
-            if judge_calls:
-                record.setdefault("judge_provider_calls", []).extend(judge_calls)
         except Exception as exc:  # scorer-level failure: record, preserve existing valid metrics
             metrics = record.get("metrics")
             if not isinstance(metrics, dict):
@@ -186,6 +186,9 @@ async def resume_evaluation(
             for o in outcomes:
                 metrics[o.name] = o.to_dict()
             session["rescored_metrics"][g.id] = [o.name for o in outcomes if o.value is not None]
+        finally:
+            if judge_calls:
+                record.setdefault("judge_provider_calls", []).extend(judge_calls)
         _write_items(run_dir, records)
         _write_json(run_dir / "manifest.json", manifest)
 
