@@ -42,6 +42,12 @@ interface VisualizationActions {
 
 export type VisualizationStore = VisualizationState & VisualizationActions;
 
+const DEMO_SUPPORTED_STRATEGIES = new Set<StrategyId>([
+  "naive",
+  "advanced",
+  "modular",
+]);
+
 export const useVisualizationStore = create<VisualizationStore>((set) => ({
   rendererMode: "2d",
   executionSource: "static",
@@ -79,17 +85,21 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
   setArchitectureId: (architectureId) =>
     set((state) => {
       if (state.architectureId === architectureId) return state;
-      const keepDemo = state.executionSource === "demo" && architectureId === "naive";
+      const hasPreviousRun =
+        state.executionId !== null ||
+        state.events.length > 0 ||
+        state.metrics !== null;
+      // Switching architectures clears selection, exits demo mode, and resets stale error-only "real" state.
       return {
         architectureId,
         selected: null,
         hoveredNodeId: null,
-        executionSource: keepDemo
-          ? "demo"
-          : state.executionSource === "demo"
-          ? "static"
-          : state.executionSource,
-        demoStepIndex: keepDemo ? 0 : -1,
+        executionSource:
+          state.executionSource === "demo" ||
+          (state.executionSource === "real" && !hasPreviousRun)
+            ? "static"
+            : state.executionSource,
+        demoStepIndex: -1,
       };
     }),
 
@@ -128,7 +138,25 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         (state.metrics?.providerUsed ?? null) === (metrics?.providerUsed ?? null) &&
         (state.metrics?.modelUsed ?? null) === (metrics?.modelUsed ?? null) &&
         (state.metrics?.retrieverMode ?? null) === (metrics?.retrieverMode ?? null) &&
-        (state.metrics?.llmCalls ?? null) === (metrics?.llmCalls ?? null);
+        (state.metrics?.llmCalls ?? null) === (metrics?.llmCalls ?? null) &&
+        (state.metrics?.candidatePoolCount ?? null) === (metrics?.candidatePoolCount ?? null) &&
+        (state.metrics?.rerankedCount ?? null) === (metrics?.rerankedCount ?? null) &&
+        (state.metrics?.generateLatencyMs ?? null) === (metrics?.generateLatencyMs ?? null) &&
+        (state.metrics?.citationsCount ?? null) === (metrics?.citationsCount ?? null) &&
+        (state.metrics?.advancedRerankerActive ?? null) === (metrics?.advancedRerankerActive ?? null) &&
+        (state.metrics?.beforeAfterCandidateMethod ?? null) === (metrics?.beforeAfterCandidateMethod ?? null) &&
+        (state.metrics?.beforeAfterFinalMethod ?? null) === (metrics?.beforeAfterFinalMethod ?? null) &&
+        (state.metrics?.rankChangesSummary?.promoted ?? null) === (metrics?.rankChangesSummary?.promoted ?? null) &&
+        (state.metrics?.rankChangesSummary?.demoted ?? null) === (metrics?.rankChangesSummary?.demoted ?? null) &&
+        (state.metrics?.rankChangesSummary?.unchanged ?? null) === (metrics?.rankChangesSummary?.unchanged ?? null) &&
+        (state.metrics?.rankChangesSummary?.dropped ?? null) === (metrics?.rankChangesSummary?.dropped ?? null) &&
+        (state.metrics?.rankChangesSummary?.added ?? null) === (metrics?.rankChangesSummary?.added ?? null) &&
+        (state.metrics?.keywordCandidatesCount ?? null) === (metrics?.keywordCandidatesCount ?? null) &&
+        (state.metrics?.semanticCandidatesCount ?? null) === (metrics?.semanticCandidatesCount ?? null) &&
+        (state.metrics?.rerankerLatencyMs ?? null) === (metrics?.rerankerLatencyMs ?? null) &&
+        (state.metrics?.corpusLatencyMs ?? null) === (metrics?.corpusLatencyMs ?? null) &&
+        (state.metrics?.queryTransformLatencyMs ?? null) === (metrics?.queryTransformLatencyMs ?? null) &&
+        (state.metrics?.beforeAfterPreview?.length ?? null) === (metrics?.beforeAfterPreview?.length ?? null);
       const sameEvents =
         state.events.length === events.length &&
         state.events.every((prev, i) => {
@@ -149,7 +177,8 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         : isNewRun
         ? events.length > 0 || metrics !== null
           ? "real"
-          : state.executionSource === "demo" && architectureId === "naive"
+          : state.executionSource === "demo" &&
+            DEMO_SUPPORTED_STRATEGIES.has(architectureId)
           ? "demo"
           : "static"
         : state.executionSource;

@@ -66,6 +66,32 @@ const STRATEGY_ICONS: Record<StrategyId, React.ComponentType<{ className?: strin
   agentic: Bot,
 };
 
+function formatApiErrorDetail(detail: unknown, status: number): string {
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && "msg" in item) {
+          const loc = Array.isArray((item as { loc?: unknown }).loc)
+            ? (item as { loc: unknown[] }).loc.filter((p) => p !== "body").join(".")
+            : "";
+          const msg = String((item as { msg: unknown }).msg);
+          return loc ? `${loc}: ${msg}` : msg;
+        }
+        return JSON.stringify(item);
+      })
+      .filter(Boolean);
+    if (messages.length > 0) return messages.join("; ");
+  }
+  if (detail && typeof detail === "object") {
+    return JSON.stringify(detail);
+  }
+  return `HTTP ${status}`;
+}
+
 export function PlaygroundWorkspace() {
   const [meta, setMeta] = useState<PlaygroundMetaResponse | null>(null);
   const [metaError, setMetaError] = useState<string | null>(null);
@@ -309,7 +335,7 @@ export function PlaygroundWorkspace() {
       } catch {
         throw new Error(`Unexpected response from server (HTTP ${res.status})`);
       }
-      if (!res.ok) throw new Error(String(data?.detail || `HTTP ${res.status}`));
+      if (!res.ok) throw new Error(formatApiErrorDetail(data?.detail, res.status));
       const typed = data as unknown as PlaygroundResponse;
       if (activeAbortRef.current !== controller) return;
       setResult(typed);
@@ -365,7 +391,7 @@ export function PlaygroundWorkspace() {
       } catch {
         throw new Error(`Unexpected response from server (HTTP ${res.status})`);
       }
-      if (!res.ok) throw new Error(String(data?.detail || `HTTP ${res.status}`));
+      if (!res.ok) throw new Error(formatApiErrorDetail(data?.detail, res.status));
       const typed = data as unknown as CompareResponse;
       setCompareResult(typed);
       toast.success(`Compared ${typed.rows.length} architectures`, {
@@ -1009,8 +1035,31 @@ export function PlaygroundWorkspace() {
                       reranker: modReranker,
                       contextBuilder: modContext,
                       model: model || undefined,
+                      provider: provider || undefined,
+                      embeddingModel,
+                      candidateK: Number(advCandidateK),
+                      denseWeight: Number(advDenseWeight),
+                      topK: Number(topK),
+                      corpusMode,
+                      chunkMaxTokens: Number(chunkMaxTokens),
+                      compatibilityWarnings: modularWarnings,
                     }
                   : undefined
+              }
+              advancedConfig={
+                strategy === "advanced"
+                  ? {
+                      candidateK: Number(advCandidateK),
+                      denseWeight: Number(advDenseWeight),
+                      useReranker: advUseReranker,
+                      rerankerModel: "jinaai/jina-reranker-v1-tiny-en",
+                      contextMode: advContextMode,
+                      topK: Number(topK),
+                    }
+                  : undefined
+              }
+              onToggleAdvancedReranker={
+                strategy === "advanced" ? setAdvUseReranker : undefined
               }
             />
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-[11px]">

@@ -7,12 +7,15 @@ import { Button } from "@/components/ui/button";
 import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
 import type { StrategyId, StrategyMeta, TraceEvent } from "../types";
 import type {
+  AdvancedPlanConfig,
   CameraPreset,
   ExecutionSource,
   ModularPlanConfig,
   RendererMode,
 } from "../visualization/types";
 import {
+  buildAdvancedDemoSteps,
+  buildModularDemoSteps,
   buildVisualizationPlan,
   getActiveNodeIdsForStep,
   NAIVE_RAG_DEMO_STEPS,
@@ -47,6 +50,8 @@ interface ArchitectureRendererProps {
   isRunning?: boolean;
   executionError?: string | null;
   modularConfig?: ModularPlanConfig;
+  advancedConfig?: AdvancedPlanConfig;
+  onToggleAdvancedReranker?: (enabled: boolean) => void;
 }
 
 export function ArchitectureRenderer({
@@ -56,6 +61,8 @@ export function ArchitectureRenderer({
   isRunning = false,
   executionError = null,
   modularConfig,
+  advancedConfig,
+  onToggleAdvancedReranker,
 }: ArchitectureRendererProps) {
   const rendererMode = useVisualizationStore((s) => s.rendererMode);
   const executionSource = useVisualizationStore((s) => s.executionSource);
@@ -102,25 +109,42 @@ export function ArchitectureRenderer({
     return () => mq.removeEventListener("change", handleChange);
   }, []);
 
-  // Stop local demo playback whenever leaving demo mode or switching off Naive RAG.
+  const isDemoSupported =
+    strategy === "naive" || strategy === "advanced" || strategy === "modular";
+
+  const activeDemoSteps = useMemo(() => {
+    if (strategy === "modular") {
+      return buildModularDemoSteps(modularConfig);
+    }
+    if (strategy === "advanced") {
+      return buildAdvancedDemoSteps(advancedConfig);
+    }
+    if (strategy === "naive") {
+      return NAIVE_RAG_DEMO_STEPS;
+    }
+    return [];
+  }, [strategy, modularConfig, advancedConfig]);
+
+  // Stop local demo playback whenever leaving demo mode or switching off supported strategies.
   useEffect(() => {
-    if (executionSource !== "demo" || strategy !== "naive") {
+    if (executionSource !== "demo" || !isDemoSupported) {
       setIsDemoPlaying(false);
     }
-  }, [executionSource, strategy]);
+  }, [executionSource, isDemoSupported]);
 
-  // Deterministic demo stepping strictly in demo mode for Naive RAG (no fake traces or metrics).
+  // Deterministic demo stepping strictly in demo mode for Naive/Advanced RAG (no fake traces or metrics).
   useEffect(() => {
     if (
       executionSource !== "demo" ||
-      strategy !== "naive" ||
+      !isDemoSupported ||
       rendererMode !== "3d" ||
       !isDemoPlaying ||
-      prefersReducedMotion
+      prefersReducedMotion ||
+      activeDemoSteps.length === 0
     ) {
       return;
     }
-    const total = NAIVE_RAG_DEMO_STEPS.length;
+    const total = activeDemoSteps.length;
     const timer = window.setInterval(() => {
       const prev = useVisualizationStore.getState().demoStepIndex;
       const base = prev >= 0 && prev < total ? prev : 0;
@@ -129,10 +153,11 @@ export function ArchitectureRenderer({
     return () => window.clearInterval(timer);
   }, [
     executionSource,
-    strategy,
+    isDemoSupported,
     rendererMode,
     isDemoPlaying,
     prefersReducedMotion,
+    activeDemoSteps.length,
     setDemoStepIndex,
   ]);
 
@@ -154,6 +179,7 @@ export function ArchitectureRenderer({
         meta: strategyMeta,
         trace,
         modularConfig,
+        advancedConfig,
         activeStepIndex,
       }),
     [
@@ -163,26 +189,29 @@ export function ArchitectureRenderer({
       strategyMeta,
       trace,
       modularConfig,
+      advancedConfig,
       activeStepIndex,
     ]
   );
 
   const effectiveDemoStepIndex = useMemo(() => {
-    if (executionSource !== "demo" || strategy !== "naive") return -1;
-    const total = NAIVE_RAG_DEMO_STEPS.length;
+    if (executionSource !== "demo" || !isDemoSupported || activeDemoSteps.length === 0) {
+      return -1;
+    }
+    const total = activeDemoSteps.length;
     if (demoStepIndex >= 0 && demoStepIndex < total) return demoStepIndex;
     return 0;
-  }, [executionSource, strategy, demoStepIndex]);
+  }, [executionSource, isDemoSupported, activeDemoSteps.length, demoStepIndex]);
 
   const demoActiveNodeIds = useMemo(() => {
     if (effectiveDemoStepIndex < 0) return [];
-    return NAIVE_RAG_DEMO_STEPS[effectiveDemoStepIndex].activeNodeIds;
-  }, [effectiveDemoStepIndex]);
+    return activeDemoSteps[effectiveDemoStepIndex]?.activeNodeIds ?? [];
+  }, [activeDemoSteps, effectiveDemoStepIndex]);
 
   const demoActiveEdgeIds = useMemo(() => {
     if (effectiveDemoStepIndex < 0) return [];
-    return NAIVE_RAG_DEMO_STEPS[effectiveDemoStepIndex].activeEdgeIds;
-  }, [effectiveDemoStepIndex]);
+    return activeDemoSteps[effectiveDemoStepIndex]?.activeEdgeIds ?? [];
+  }, [activeDemoSteps, effectiveDemoStepIndex]);
 
   const resolvedSelectedNodeId = useMemo(
     () =>
@@ -236,7 +265,7 @@ export function ArchitectureRenderer({
   const handleSetExecutionSource = useCallback(
     (nextSource: ExecutionSource) => {
       if (nextSource === "real" && !hasRealRun) return;
-      if (nextSource === "demo" && strategy !== "naive") return;
+      if (nextSource === "demo" && !isDemoSupported) return;
       setExecutionSource(nextSource);
       if (nextSource === "demo") {
         setIsDemoPlaying(!prefersReducedMotion);
@@ -244,29 +273,31 @@ export function ArchitectureRenderer({
         setIsDemoPlaying(false);
       }
     },
-    [hasRealRun, strategy, setExecutionSource, prefersReducedMotion]
+    [hasRealRun, isDemoSupported, setExecutionSource, prefersReducedMotion]
   );
 
   const handleStepDemo = useCallback(
     (delta: number) => {
-      if (executionSource !== "demo" || strategy !== "naive") return;
-      const total = NAIVE_RAG_DEMO_STEPS.length;
+      if (executionSource !== "demo" || !isDemoSupported || activeDemoSteps.length === 0) {
+        return;
+      }
+      const total = activeDemoSteps.length;
       const current =
         demoStepIndex >= 0 && demoStepIndex < total ? demoStepIndex : 0;
       const next = (((current + delta) % total) + total) % total;
       setDemoStepIndex(next);
     },
-    [executionSource, strategy, demoStepIndex, setDemoStepIndex]
+    [executionSource, isDemoSupported, activeDemoSteps.length, demoStepIndex, setDemoStepIndex]
   );
 
   const handleToggleDemoPlay = useCallback(() => {
-    if (executionSource !== "demo" || strategy !== "naive") return;
+    if (executionSource !== "demo" || !isDemoSupported) return;
     if (prefersReducedMotion) {
       setIsDemoPlaying(false);
       return;
     }
     setIsDemoPlaying((prev) => !prev);
-  }, [executionSource, strategy, prefersReducedMotion]);
+  }, [executionSource, isDemoSupported, prefersReducedMotion]);
 
   const handleSelectNode = useCallback(
     (nodeId: string) => {
@@ -478,6 +509,7 @@ export function ArchitectureRenderer({
             onDeselect={resetSelection}
             onCameraChange={handleCameraChange}
             onFallbackTo2D={handleFallbackTo2D}
+            onToggleAdvancedReranker={onToggleAdvancedReranker}
           />
         </Scene3DErrorBoundary>
       )}

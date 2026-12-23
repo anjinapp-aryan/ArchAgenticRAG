@@ -256,22 +256,39 @@ test("connected edge highlighting and neighbor lookups work for selected nodes",
 });
 
 test("modular config overrides flow into shared VisualizationPlan sublabels", () => {
-  const plan = buildVisualizationPlan("modular", {
-    rendererMode: "3d",
-    modularConfig: {
-      retriever: "hybrid_rrf",
-      queryTransform: "decompose",
-      reranker: "none",
-      contextBuilder: "compressed",
-      model: "openai/gpt-oss-20b",
-    },
+  const modularConfig = {
+    retriever: "hybrid_rrf",
+    queryTransform: "decompose",
+    reranker: "none",
+    contextBuilder: "compressed",
+    model: "openai/gpt-oss-20b",
+  };
+
+  const plan2d = buildVisualizationPlan("modular", {
+    rendererMode: "2d",
+    modularConfig,
   });
-  const byId = Object.fromEntries(plan.nodes.map((n) => [n.id, n]));
-  assert.equal(byId.tx.sublabel, "decompose");
-  assert.equal(byId.ret.sublabel, "hybrid_rrf");
-  assert.equal(byId.rr.sublabel, "disabled (none)");
-  assert.equal(byId.ctx.sublabel, "compressed");
-  assert.equal(byId.gen.sublabel, "gpt-oss-20b");
+  assert.equal(plan2d.source, "playground-layout");
+  assert.equal(plan2d.nodes.length, 5);
+  const byId2d = Object.fromEntries(plan2d.nodes.map((n) => [n.id, n]));
+  assert.equal(byId2d.tx.sublabel, "decompose");
+  assert.equal(byId2d.ret.sublabel, "hybrid_rrf");
+  assert.equal(byId2d.rr.sublabel, "disabled (none)");
+  assert.equal(byId2d.ctx.sublabel, "compressed");
+  assert.equal(byId2d.gen.sublabel, "gpt-oss-20b");
+
+  const plan3d = buildVisualizationPlan("modular", {
+    rendererMode: "3d",
+    modularConfig,
+  });
+  assert.equal(plan3d.source, "modular-3d");
+  assert.equal(plan3d.nodes.length, 13);
+  const byId3d = Object.fromEntries(plan3d.nodes.map((n) => [n.id, n]));
+  assert.equal(byId3d.query_transform.sublabel, "Decompose (≤3)");
+  assert.equal(byId3d.hybrid_retriever.sublabel, "ACTIVE · d=0.5");
+  assert.equal(byId3d.reranker.sublabel, "OFF (bypassed)");
+  assert.equal(byId3d.context_builder.sublabel, "Extractive Compress");
+  assert.equal(byId3d.llm.sublabel, "gpt-oss-20b");
 });
 
 test("3D bounds and default camera preset frame the scene with finite coordinates", () => {

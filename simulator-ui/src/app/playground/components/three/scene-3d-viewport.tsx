@@ -26,25 +26,102 @@ import type {
   VisualizationPlan,
 } from "../../visualization/types";
 import {
+  ADVANCED_RAG_CAMERA_PRESETS,
+  buildAdvancedDemoSteps,
+  buildModularDemoSteps,
   computeDefaultCameraPreset,
   detectWebGLSupport,
   getCategoryColor,
   getStatusColor,
+  JINA_RERANKER_MODEL_ID,
   LANE_COLORS,
   LANE_LABELS,
+  MODULAR_BAY_LABELS,
+  MODULAR_MODULE_COLORS,
+  MODULAR_RAG_CAMERA_PRESETS,
   NAIVE_RAG_CAMERA_PRESETS,
   NAIVE_RAG_DEMO_STEPS,
+  normalizeModularConfig,
 } from "../../visualization/plans";
 import { RagScene3D } from "./rag-scene-3d";
 import { Scene3DErrorBoundary } from "./scene-3d-error-boundary";
 
 type NaiveCameraPresetKey = keyof typeof NAIVE_RAG_CAMERA_PRESETS;
+type AdvancedCameraPresetKey = keyof typeof ADVANCED_RAG_CAMERA_PRESETS;
+type ModularCameraPresetKey = keyof typeof MODULAR_RAG_CAMERA_PRESETS;
+type ModularModuleGroupKey = keyof typeof MODULAR_BAY_LABELS;
+type CameraPresetKey =
+  | NaiveCameraPresetKey
+  | AdvancedCameraPresetKey
+  | ModularCameraPresetKey;
+
+const MODULAR_COMPAT_WARNING_NODE_IDS = new Set([
+  "query_transform",
+  "reranker",
+  "context_builder",
+  "hybrid_retriever",
+]);
 
 const LANE_SHORT_LABELS: Record<LaneId, string> = {
   indexing: "Offline Indexing",
   query: "Online Query",
-  shared: "Shared Bi-Encoder",
+  shared: "Hybrid / RRF",
+  keyword: "Keyword (BM25)",
+  semantic: "Semantic (Vector)",
+  optional: "Optional / Exp.",
 };
+
+function getLaneShortLabel(
+  lane: LaneId,
+  isAdvanced3d: boolean,
+  isModular3d = false
+): string {
+  if (lane === "shared") {
+    if (isModular3d) return "Embedding / Hybrid";
+    if (!isAdvanced3d) return "Shared Bi-Encoder";
+  }
+  return LANE_SHORT_LABELS[lane];
+}
+
+const MODULAR_CONFIG_STATUS_STYLES: Record<
+  string,
+  { label: string; className: string }
+> = {
+  default: {
+    label: "Default",
+    className: "border-slate-600/70 bg-slate-800/80 text-slate-300",
+  },
+  configured: {
+    label: "Configured",
+    className: "border-cyan-500/40 bg-cyan-500/10 text-cyan-300",
+  },
+  fixed: {
+    label: "Fixed",
+    className: "border-slate-700 bg-slate-900 text-slate-400",
+  },
+  disabled: {
+    label: "Disabled",
+    className: "border-slate-600/70 bg-slate-800/80 text-slate-400",
+  },
+  experimental: {
+    label: "Experimental",
+    className: "border-amber-500/50 bg-amber-500/15 text-amber-300",
+  },
+};
+
+function getModularConfigStatusDisplay(status: string): {
+  label: string;
+  className: string;
+} {
+  const normalized = status.trim().toLowerCase();
+  if (normalized in MODULAR_CONFIG_STATUS_STYLES) {
+    return MODULAR_CONFIG_STATUS_STYLES[normalized];
+  }
+  return {
+    label: status.charAt(0).toUpperCase() + status.slice(1),
+    className: "border-slate-700 bg-slate-900 text-slate-300",
+  };
+}
 
 const NAIVE_CAMERA_PRESET_ITEMS: {
   key: NaiveCameraPresetKey;
@@ -55,6 +132,43 @@ const NAIVE_CAMERA_PRESET_ITEMS: {
   { key: "indexing", label: "Indexing", ariaLabel: "Focus offline indexing lane" },
   { key: "query", label: "Query", ariaLabel: "Focus online query lane" },
   { key: "embedding", label: "Embedding", ariaLabel: "Focus shared embedding model" },
+];
+
+const ADVANCED_CAMERA_PRESET_ITEMS: {
+  key: AdvancedCameraPresetKey;
+  label: string;
+  ariaLabel: string;
+}[] = [
+  { key: "full", label: "Full", ariaLabel: "Focus full Advanced RAG architecture" },
+  { key: "queryTransform", label: "Query Transform", ariaLabel: "Focus query transform pass-through" },
+  { key: "keyword", label: "Keyword (BM25)", ariaLabel: "Focus BM25 keyword retrieval lane" },
+  { key: "semantic", label: "Semantic (Vector)", ariaLabel: "Focus dense vector semantic lane" },
+  { key: "rrf", label: "Hybrid / RRF", ariaLabel: "Focus hybrid convergence and RRF fusion" },
+  { key: "rerank", label: "Reranking", ariaLabel: "Focus optional cross-encoder reranker" },
+  { key: "contextGen", label: "Context & Gen", ariaLabel: "Focus context assembly and generation" },
+];
+
+const MODULAR_CAMERA_PRESET_ITEMS: {
+  key: ModularCameraPresetKey;
+  label: string;
+  ariaLabel: string;
+}[] = [
+  { key: "full", label: "Full", ariaLabel: "Focus full Modular RAG architecture" },
+  { key: "ingestion", label: "Ingestion", ariaLabel: "Focus input and ingestion bay" },
+  { key: "embedding", label: "Embedding", ariaLabel: "Focus embedding and indexing bay" },
+  { key: "query", label: "Query", ariaLabel: "Focus query processing bay" },
+  { key: "retrieval", label: "Retrieval Bay", ariaLabel: "Focus swappable retrieval bay" },
+  { key: "reranking", label: "Reranking", ariaLabel: "Focus optional reranking bay" },
+  { key: "contextGen", label: "Context & Gen", ariaLabel: "Focus context builder and generation bay" },
+];
+
+const MODULAR_LEGEND_ITEMS: { group: ModularModuleGroupKey; label: string }[] = [
+  { group: "ingestion", label: "Ingestion" },
+  { group: "embedding", label: "Embedding" },
+  { group: "query", label: "Query" },
+  { group: "retrieval", label: "Retrieval" },
+  { group: "reranking", label: "Reranking" },
+  { group: "context_generation", label: "Context/Gen" },
 ];
 
 interface Scene3DViewportProps {
@@ -84,6 +198,7 @@ interface Scene3DViewportProps {
   onDeselect: () => void;
   onCameraChange: (preset: CameraPreset) => void;
   onFallbackTo2D: (reason?: string) => void;
+  onToggleAdvancedReranker?: (enabled: boolean) => void;
 }
 
 export function Scene3DViewport({
@@ -113,15 +228,28 @@ export function Scene3DViewport({
   onDeselect,
   onCameraChange,
   onFallbackTo2D,
+  onToggleAdvancedReranker,
 }: Scene3DViewportProps) {
   const isNaive3d = plan.source === "naive-3d";
+  const isAdvanced3d = plan.source === "advanced-3d";
+  const isModular3d = plan.source === "modular-3d";
+  const isDemoCapable = isNaive3d || isAdvanced3d || isModular3d;
+  const advancedRerankerEnabled = plan.advancedConfig?.useReranker ?? true;
+  const normalizedModularConfig = useMemo(
+    () => (isModular3d ? normalizeModularConfig(plan.modularConfig) : null),
+    [isModular3d, plan.modularConfig]
+  );
 
   const defaultCameraPreset = useMemo(
     () =>
       isNaive3d
         ? NAIVE_RAG_CAMERA_PRESETS.full
+        : isAdvanced3d
+        ? ADVANCED_RAG_CAMERA_PRESETS.full
+        : isModular3d
+        ? MODULAR_RAG_CAMERA_PRESETS.full
         : computeDefaultCameraPreset(plan.nodes),
-    [isNaive3d, plan.nodes]
+    [isNaive3d, isAdvanced3d, isModular3d, plan.nodes]
   );
 
   const [webglStatus, setWebglStatus] = useState<{
@@ -132,11 +260,15 @@ export function Scene3DViewport({
   const [contextError, setContextError] = useState<string | null>(null);
   const [transitionCounter, setTransitionCounter] = useState<number>(0);
   const [activePresetKey, setActivePresetKey] =
-    useState<NaiveCameraPresetKey | null>(isNaive3d ? "full" : null);
+    useState<CameraPresetKey | null>(isDemoCapable ? "full" : null);
   const [targetCameraPreset, setTargetCameraPreset] = useState<CameraPreset>(
     () =>
       isNaive3d
         ? NAIVE_RAG_CAMERA_PRESETS.full
+        : isAdvanced3d
+        ? ADVANCED_RAG_CAMERA_PRESETS.full
+        : isModular3d
+        ? MODULAR_RAG_CAMERA_PRESETS.full
         : computeDefaultCameraPreset(plan.nodes)
   );
 
@@ -150,16 +282,14 @@ export function Scene3DViewport({
   }, []);
 
   useEffect(() => {
-    setActivePresetKey(isNaive3d ? (savedCameraPreset ? null : "full") : null);
+    setActivePresetKey(isDemoCapable ? (savedCameraPreset ? null : "full") : null);
     // Only reset preset pill highlight when switching architecture topology.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan.architectureId, isNaive3d]);
+  }, [plan.architectureId, isNaive3d, isAdvanced3d, isModular3d]);
 
   // Capture initial preset cleanly per architecture without re-reading on drag-end.
   const initialCameraPreset = useMemo(
-    () =>
-      savedCameraPreset ??
-      (isNaive3d ? NAIVE_RAG_CAMERA_PRESETS.full : defaultCameraPreset),
+    () => savedCameraPreset ?? defaultCameraPreset,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [plan.architectureId]
   );
@@ -195,12 +325,21 @@ export function Scene3DViewport({
     [demoActiveNodeIds]
   );
 
+  const demoSteps = useMemo(() => {
+    if (isModular3d) return buildModularDemoSteps(plan.modularConfig);
+    if (isAdvanced3d) return buildAdvancedDemoSteps(plan.advancedConfig);
+    if (isNaive3d) return NAIVE_RAG_DEMO_STEPS;
+    return [];
+  }, [isModular3d, isAdvanced3d, isNaive3d, plan.modularConfig, plan.advancedConfig]);
+
   const activeDemoStep = useMemo(() => {
-    if (executionSource !== "demo" || !isNaive3d) return null;
-    const total = NAIVE_RAG_DEMO_STEPS.length;
+    if (executionSource !== "demo" || !isDemoCapable || demoSteps.length === 0) {
+      return null;
+    }
+    const total = demoSteps.length;
     const idx = demoStepIndex >= 0 && demoStepIndex < total ? demoStepIndex : 0;
-    return { idx, total, step: NAIVE_RAG_DEMO_STEPS[idx] };
-  }, [executionSource, isNaive3d, demoStepIndex]);
+    return { idx, total, step: demoSteps[idx] };
+  }, [executionSource, isDemoCapable, demoSteps, demoStepIndex]);
 
   const nodeLabelById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -216,17 +355,21 @@ export function Scene3DViewport({
     setContextError(null);
   }, []);
 
-  const handleApplyCameraPreset = (key: NaiveCameraPresetKey) => {
+  const handleApplyCameraPreset = (key: CameraPresetKey) => {
+    const preset = isModular3d
+      ? MODULAR_RAG_CAMERA_PRESETS[key as ModularCameraPresetKey]
+      : isAdvanced3d
+      ? ADVANCED_RAG_CAMERA_PRESETS[key as AdvancedCameraPresetKey]
+      : NAIVE_RAG_CAMERA_PRESETS[key as NaiveCameraPresetKey];
+    if (!preset) return;
     setActivePresetKey(key);
-    setTargetCameraPreset(NAIVE_RAG_CAMERA_PRESETS[key]);
+    setTargetCameraPreset(preset);
     setTransitionCounter((prev) => prev + 1);
   };
 
   const handleResetCamera = () => {
-    setActivePresetKey(isNaive3d ? "full" : null);
-    setTargetCameraPreset(
-      isNaive3d ? NAIVE_RAG_CAMERA_PRESETS.full : defaultCameraPreset
-    );
+    setActivePresetKey(isDemoCapable ? "full" : null);
+    setTargetCameraPreset(defaultCameraPreset);
     setTransitionCounter((prev) => prev + 1);
   };
 
@@ -235,16 +378,44 @@ export function Scene3DViewport({
       setActivePresetKey(null);
       setTargetCameraPreset(computeDefaultCameraPreset([selectedNode]));
     } else {
-      setActivePresetKey(isNaive3d ? "full" : null);
-      setTargetCameraPreset(
-        isNaive3d ? NAIVE_RAG_CAMERA_PRESETS.full : defaultCameraPreset
-      );
+      setActivePresetKey(isDemoCapable ? "full" : null);
+      setTargetCameraPreset(defaultCameraPreset);
     }
     setTransitionCounter((prev) => prev + 1);
   };
 
   const selectedNodeStatusDisplay = useMemo(() => {
     if (!selectedNode) return null;
+    if (selectedNode.metadata?.implementedInBackend === false) {
+      return {
+        label: "pass-through",
+        color: "#64748b",
+        className: "border-slate-600/70 bg-slate-800/80 text-slate-300",
+      };
+    }
+    if (isModular3d && selectedNode.metadata?.enabled === false) {
+      if (executionSource === "real" && selectedNode.status && !isRunning) {
+        const statusColor = getStatusColor(selectedNode.status) ?? "#f59e0b";
+        const statusClassName =
+          selectedNode.status === "error"
+            ? "border-red-500/40 bg-red-500/10 text-red-300"
+            : selectedNode.status === "skipped" || selectedNode.status === "fallback"
+            ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+            : selectedNode.status === "retried"
+            ? "border-blue-500/40 bg-blue-500/10 text-blue-300"
+            : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300";
+        return {
+          label: selectedNode.status,
+          color: statusColor,
+          className: statusClassName,
+        };
+      }
+      return {
+        label: "disabled",
+        color: "#64748b",
+        className: "border-slate-600/70 bg-slate-800/80 text-slate-400",
+      };
+    }
     if (isRunning) {
       return {
         label: "running",
@@ -290,7 +461,42 @@ export function Scene3DViewport({
       color: null,
       className: "border-slate-700 bg-slate-900 text-slate-400",
     };
-  }, [selectedNode, isRunning, executionSource, executionError, demoActiveNodeSet]);
+  }, [
+    selectedNode,
+    isModular3d,
+    isRunning,
+    executionSource,
+    executionError,
+    demoActiveNodeSet,
+  ]);
+
+  const modularStaleMetricsNotice = useMemo(() => {
+    if (
+      !isModular3d ||
+      executionSource !== "real" ||
+      isRunning ||
+      !metrics?.retrieverMode ||
+      !normalizedModularConfig
+    ) {
+      return null;
+    }
+    const expectedMode = `${normalizedModularConfig.retriever}|tx=${normalizedModularConfig.queryTransform}|rr=${
+      normalizedModularConfig.reranker !== "none" ? "on" : "off"
+    }|ctx=${normalizedModularConfig.contextBuilder}`;
+    if (metrics.retrieverMode === expectedMode) {
+      return null;
+    }
+    return {
+      previousMode: metrics.retrieverMode,
+      expectedMode,
+    };
+  }, [
+    isModular3d,
+    executionSource,
+    isRunning,
+    metrics?.retrieverMode,
+    normalizedModularConfig,
+  ]);
 
   if (webglStatus.checked && !webglStatus.supported) {
     return (
@@ -333,6 +539,75 @@ export function Scene3DViewport({
                   Two-Lane · 9 Nodes · Shared Embedding
                 </span>
               )}
+              {isAdvanced3d && (
+                <>
+                  <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-300">
+                    Hybrid · 11 Nodes · Client RRF
+                  </span>
+                  {onToggleAdvancedReranker ? (
+                    <button
+                      type="button"
+                      disabled={isRunning}
+                      aria-pressed={advancedRerankerEnabled}
+                      onClick={() => onToggleAdvancedReranker(!advancedRerankerEnabled)}
+                      title={
+                        isRunning
+                          ? "Cannot toggle reranker during active run"
+                          : "Toggle optional experimental cross-encoder reranker"
+                      }
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                        advancedRerankerEnabled
+                          ? "border-pink-500/50 bg-pink-500/15 text-pink-300 hover:bg-pink-500/25"
+                          : "border-slate-600/70 bg-slate-800/80 text-slate-300 hover:bg-slate-700/80"
+                      } ${isRunning ? "cursor-not-allowed opacity-60" : ""}`}
+                    >
+                      {advancedRerankerEnabled
+                        ? "Rerank: ON (exp.)"
+                        : "Rerank: OFF (bypass)"}
+                    </button>
+                  ) : (
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                        advancedRerankerEnabled
+                          ? "border-pink-500/50 bg-pink-500/15 text-pink-300"
+                          : "border-slate-600/70 bg-slate-800/80 text-slate-300"
+                      }`}
+                    >
+                      {advancedRerankerEnabled
+                        ? "Rerank: ON (exp.)"
+                        : "Rerank: OFF (bypass)"}
+                    </span>
+                  )}
+                </>
+              )}
+              {isModular3d && normalizedModularConfig && (
+                <>
+                  <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-300">
+                    Composable · 13 Nodes · 6 Bays
+                  </span>
+                  <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-sky-300">
+                    Retriever: {normalizedModularConfig.retriever}
+                  </span>
+                  {normalizedModularConfig.queryTransform !== "none" && (
+                    <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
+                      Transform: {normalizedModularConfig.queryTransform}
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                      normalizedModularConfig.reranker !== "none"
+                        ? "border-pink-500/50 bg-pink-500/15 text-pink-300"
+                        : "border-slate-600/70 bg-slate-800/80 text-slate-300"
+                    }`}
+                  >
+                    {normalizedModularConfig.reranker === "none"
+                      ? "Rerank: OFF"
+                      : normalizedModularConfig.reranker === JINA_RERANKER_MODEL_ID
+                      ? "Rerank: ON (exp.)"
+                      : "Rerank: ON"}
+                  </span>
+                </>
+              )}
               {executionSource === "static" && (
                 <span
                   data-testid="execution-source-badge"
@@ -341,7 +616,7 @@ export function Scene3DViewport({
                   STATIC ARCHITECTURE
                 </span>
               )}
-              {executionSource === "demo" && isNaive3d && (
+              {executionSource === "demo" && isDemoCapable && (
                 <span
                   data-testid="execution-source-badge"
                   className="rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300"
@@ -400,7 +675,7 @@ export function Scene3DViewport({
               >
                 Static
               </button>
-              {isNaive3d && (
+              {isDemoCapable && (
                 <button
                   type="button"
                   disabled={isRunning}
@@ -452,6 +727,54 @@ export function Scene3DViewport({
                   className="inline-flex flex-wrap items-center gap-1 rounded-md border border-slate-800 bg-slate-900/70 p-0.5"
                 >
                   {NAIVE_CAMERA_PRESET_ITEMS.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      aria-pressed={activePresetKey === item.key}
+                      aria-label={item.ariaLabel}
+                      onClick={() => handleApplyCameraPreset(item.key)}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                        activePresetKey === item.key
+                          ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-inset ring-cyan-500/40"
+                          : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {isAdvanced3d && (
+                <div
+                  role="group"
+                  aria-label="Advanced RAG camera focus presets"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-md border border-slate-800 bg-slate-900/70 p-0.5"
+                >
+                  {ADVANCED_CAMERA_PRESET_ITEMS.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      aria-pressed={activePresetKey === item.key}
+                      aria-label={item.ariaLabel}
+                      onClick={() => handleApplyCameraPreset(item.key)}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                        activePresetKey === item.key
+                          ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-inset ring-cyan-500/40"
+                          : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {isModular3d && (
+                <div
+                  role="group"
+                  aria-label="Modular RAG camera focus presets"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-md border border-slate-800 bg-slate-900/70 p-0.5"
+                >
+                  {MODULAR_CAMERA_PRESET_ITEMS.map((item) => (
                     <button
                       key={item.key}
                       type="button"
@@ -558,7 +881,7 @@ export function Scene3DViewport({
                     color: LANE_COLORS[activeDemoStep.step.phase],
                   }}
                 >
-                  {LANE_SHORT_LABELS[activeDemoStep.step.phase]}
+                  {getLaneShortLabel(activeDemoStep.step.phase, isAdvanced3d, isModular3d)}
                 </span>
                 <span className="font-semibold text-white shrink-0">
                   {activeDemoStep.step.label}
@@ -645,34 +968,88 @@ export function Scene3DViewport({
             {/* Subtle legend & camera hint */}
             <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 text-[10px]">
               <div className="flex flex-wrap items-center gap-2.5 rounded-md border border-slate-800/80 bg-slate-950/80 px-2.5 py-1 text-slate-300 backdrop-blur-sm">
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: "#6366f1" }}
-                  />
-                  Indexing Lane
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: "#06b6d4" }}
-                  />
-                  Query Lane
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: "#a855f7" }}
-                  />
-                  Shared Embedding / Bridge
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: "#10b981" }}
-                  />
-                  Output / Real OK
-                </span>
+                {isModular3d ? (
+                  <>
+                    {MODULAR_LEGEND_ITEMS.map((item) => (
+                      <span key={item.group} className="inline-flex items-center gap-1">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: MODULAR_MODULE_COLORS[item.group] }}
+                        />
+                        {item.label}
+                      </span>
+                    ))}
+                  </>
+                ) : isAdvanced3d ? (
+                  <>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#f59e0b" }}
+                      />
+                      Keyword (BM25)
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#38bdf8" }}
+                      />
+                      Semantic (Vector)
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#a855f7" }}
+                      />
+                      Hybrid / RRF
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#ec4899" }}
+                      />
+                      Optional / Rerank
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#10b981" }}
+                      />
+                      Output / Real OK
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#6366f1" }}
+                      />
+                      Indexing Lane
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#06b6d4" }}
+                      />
+                      Query Lane
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#a855f7" }}
+                      />
+                      Shared Embedding / Bridge
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#10b981" }}
+                      />
+                      Output / Real OK
+                    </span>
+                  </>
+                )}
               </div>
               <span className="rounded-md border border-slate-800/80 bg-slate-950/80 px-2 py-1 text-slate-400 backdrop-blur-sm">
                 Drag: orbit · Scroll: zoom · Right-drag: pan
@@ -703,18 +1080,42 @@ export function Scene3DViewport({
                 )}
               </div>
 
-              {selectedNode ? (
+              {selectedNode ? (() => {
+                const isModularNode = selectedNode.metadata?.isModularNode === true;
+                const moduleGroup = isModularNode
+                  ? (selectedNode.metadata?.moduleGroup as ModularModuleGroupKey | undefined)
+                  : undefined;
+                const bayInfo =
+                  moduleGroup && moduleGroup in MODULAR_BAY_LABELS
+                    ? MODULAR_BAY_LABELS[moduleGroup]
+                    : null;
+                const modularStatusNotes = Array.isArray(selectedNode.metadata?.statusNotes)
+                  ? (selectedNode.metadata.statusNotes as unknown[]).filter(
+                      (note): note is string => typeof note === "string" && note.trim().length > 0
+                    )
+                  : [];
+                const nodeCompatWarnings =
+                  isModular3d &&
+                  MODULAR_COMPAT_WARNING_NODE_IDS.has(selectedNode.id) &&
+                  normalizedModularConfig
+                    ? normalizedModularConfig.compatibilityWarnings
+                    : [];
+                const dotColor =
+                  selectedNodeStatusDisplay?.color ??
+                  (moduleGroup && moduleGroup in MODULAR_MODULE_COLORS
+                    ? MODULAR_MODULE_COLORS[moduleGroup]
+                    : selectedNode.lane
+                    ? LANE_COLORS[selectedNode.lane]
+                    : getCategoryColor(selectedNode.category));
+
+                return (
                 <div className="space-y-3">
                   <div>
                     <div className="flex items-center gap-2">
                       <span
                         className="h-2.5 w-2.5 rounded-full shrink-0"
                         style={{
-                          backgroundColor:
-                            selectedNodeStatusDisplay?.color ??
-                            (selectedNode.lane
-                              ? LANE_COLORS[selectedNode.lane]
-                              : getCategoryColor(selectedNode.category)),
+                          backgroundColor: dotColor,
                         }}
                       />
                       <h4 className="text-sm font-semibold text-white">
@@ -730,7 +1131,20 @@ export function Scene3DViewport({
                       <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] uppercase text-slate-300">
                         {selectedNode.category}
                       </span>
-                      {selectedNode.lane && (
+                      {bayInfo && moduleGroup && (
+                        <span
+                          title={bayInfo.subtitle}
+                          className="rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{
+                            borderColor: `${MODULAR_MODULE_COLORS[moduleGroup]}66`,
+                            backgroundColor: `${MODULAR_MODULE_COLORS[moduleGroup]}1f`,
+                            color: MODULAR_MODULE_COLORS[moduleGroup],
+                          }}
+                        >
+                          {bayInfo.title}
+                        </span>
+                      )}
+                      {!isModularNode && selectedNode.lane && (
                         <span
                           title={LANE_LABELS[selectedNode.lane]}
                           className="rounded border px-1.5 py-0.5 text-[10px] font-medium"
@@ -740,8 +1154,44 @@ export function Scene3DViewport({
                             color: LANE_COLORS[selectedNode.lane],
                           }}
                         >
-                          {LANE_SHORT_LABELS[selectedNode.lane]}
+                          {getLaneShortLabel(selectedNode.lane, isAdvanced3d, isModular3d)}
                         </span>
+                      )}
+                      {isModularNode && (
+                        <>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                              selectedNode.metadata?.optional
+                                ? "border-indigo-500/40 bg-indigo-500/10 text-indigo-300"
+                                : "border-slate-600/70 bg-slate-800/70 text-slate-300"
+                            }`}
+                          >
+                            {selectedNode.metadata?.optional ? "Optional" : "Mandatory"}
+                          </span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                              selectedNode.metadata?.enabled === false
+                                ? "border-slate-600/70 bg-slate-800/80 text-slate-400"
+                                : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                            }`}
+                          >
+                            {selectedNode.metadata?.enabled === false ? "Disabled" : "Enabled"}
+                          </span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                              selectedNode.metadata?.configurable
+                                ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
+                                : "border-slate-700 bg-slate-900 text-slate-400"
+                            }`}
+                          >
+                            {selectedNode.metadata?.configurable ? "Configurable" : "Fixed"}
+                          </span>
+                          {selectedNode.metadata?.experimental === true && (
+                            <span className="rounded border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                              Experimental
+                            </span>
+                          )}
+                        </>
                       )}
                       {selectedNodeStatusDisplay && (
                         <span
@@ -757,6 +1207,66 @@ export function Scene3DViewport({
                     <div className="text-[11px] font-medium text-slate-200">
                       <span className="text-slate-400">Role: </span>
                       {selectedNode.role}
+                    </div>
+                  )}
+
+                  {modularStatusNotes.length > 0 && (
+                    <div className="space-y-1 rounded-md border border-amber-500/35 bg-amber-500/10 p-2 text-[10px] leading-snug text-amber-200/90">
+                      <div className="flex items-center gap-1.5 font-medium text-amber-300">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        Backend Notes
+                      </div>
+                      <ul className="space-y-0.5 pl-3.5 list-disc">
+                        {modularStatusNotes.map((note, idx) => (
+                          <li key={idx}>{note}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {nodeCompatWarnings.length > 0 && (
+                    <div className="space-y-1 rounded-md border border-amber-500/45 bg-amber-950/50 p-2 text-[10px] leading-snug text-amber-200">
+                      <div className="flex items-center gap-1.5 font-medium text-amber-300">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        Compatibility Warning
+                      </div>
+                      <ul className="space-y-0.5 pl-3.5 list-disc">
+                        {nodeCompatWarnings.map((warning, idx) => (
+                          <li key={idx}>{warning}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {isAdvanced3d && selectedNode.id === "reranker" && (
+                    <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[10px]">
+                      {onToggleAdvancedReranker && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isRunning}
+                          onClick={() => onToggleAdvancedReranker(!advancedRerankerEnabled)}
+                          className={`h-7 w-full text-[11px] font-medium ${
+                            advancedRerankerEnabled
+                              ? "border-pink-500/50 bg-pink-500/15 text-pink-200 hover:bg-pink-500/25 hover:text-white"
+                              : "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 hover:text-white"
+                          }`}
+                        >
+                          {advancedRerankerEnabled
+                            ? "Disable Reranker"
+                            : "Enable Reranker"}
+                        </Button>
+                      )}
+                      <div className="flex items-start gap-1.5 leading-snug text-amber-200/90">
+                        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400" />
+                        <span>
+                          Exp 03 regression: jina-reranker-v1-tiny-en scored{" "}
+                          <span className="font-mono">R@4 0.648 vs 0.680</span>,{" "}
+                          <span className="font-mono">MRR 0.691 vs 0.761</span> vs
+                          hybrid without reranking.
+                        </span>
+                      </div>
                     </div>
                   )}
 
@@ -783,9 +1293,26 @@ export function Scene3DViewport({
                   {selectedNode.configSummary &&
                     Object.keys(selectedNode.configSummary).length > 0 && (
                       <div className="space-y-1">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                          Configuration
-                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                            Configuration
+                          </p>
+                          {isModularNode &&
+                            typeof selectedNode.metadata?.configStatus === "string" &&
+                            (() => {
+                              const statusBadge = getModularConfigStatusDisplay(
+                                selectedNode.metadata.configStatus
+                              );
+                              return (
+                                <span
+                                  data-testid="modular-config-status-tag"
+                                  className={`rounded border px-1.5 py-0.5 text-[9.5px] font-medium leading-none ${statusBadge.className}`}
+                                >
+                                  {statusBadge.label}
+                                </span>
+                              );
+                            })()}
+                        </div>
                         <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
                           <table className="w-full text-[10px]">
                             <tbody className="divide-y divide-slate-800/80">
@@ -875,7 +1402,8 @@ export function Scene3DViewport({
                     </div>
                   </div>
                 </div>
-              ) : selectedEdge ? (
+                );
+              })() : selectedEdge ? (
                 <div className="space-y-2.5">
                   <div className="text-sm font-semibold text-cyan-200">
                     Connection Selected
@@ -894,7 +1422,7 @@ export function Scene3DViewport({
                         color: LANE_COLORS[selectedEdge.lane],
                       }}
                     >
-                      {LANE_SHORT_LABELS[selectedEdge.lane]}
+                      {getLaneShortLabel(selectedEdge.lane, isAdvanced3d, isModular3d)}
                     </span>
                   )}
                   <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
@@ -934,6 +1462,50 @@ export function Scene3DViewport({
                     </table>
                   </div>
                 </div>
+              ) : isModular3d ? (
+                <div className="space-y-2">
+                  <div className="rounded-md border border-slate-800 bg-slate-900/50 p-3 text-slate-300 space-y-2">
+                    <div className="flex items-center gap-1.5 font-medium text-white">
+                      <Info className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+                      Composable Modular RAG
+                    </div>
+                    <p className="leading-relaxed text-[11px] text-slate-400">
+                      Organizes the pipeline into 6 bays with a{" "}
+                      <span style={{ color: MODULAR_MODULE_COLORS.retrieval }}>
+                        swappable Retrieval Bay
+                      </span>{" "}
+                      (1 active slot, 2 inactive), an optional{" "}
+                      <span style={{ color: MODULAR_MODULE_COLORS.query }}>
+                        Query Transform
+                      </span>
+                      , and an optional{" "}
+                      <span style={{ color: MODULAR_MODULE_COLORS.reranking }}>
+                        Cross-Encoder Reranker
+                      </span>
+                      .
+                    </p>
+                    <p className="leading-relaxed text-[11px] text-slate-400">
+                      Use the Playground dropdowns above to reconfigure the 3D topology live, click any module to inspect caveats and config, or step through{" "}
+                      <span className="text-amber-300">Demo</span>.
+                    </p>
+                  </div>
+                  {normalizedModularConfig &&
+                    normalizedModularConfig.compatibilityWarnings.length > 0 && (
+                      <div className="space-y-1 rounded-md border border-amber-500/45 bg-amber-950/50 p-2.5 text-[10px] leading-snug text-amber-200">
+                        <div className="flex items-center gap-1.5 font-medium text-amber-300">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          Compatibility Warnings
+                        </div>
+                        <ul className="space-y-0.5 pl-3.5 list-disc">
+                          {normalizedModularConfig.compatibilityWarnings.map(
+                            (warning, idx) => (
+                              <li key={idx}>{warning}</li>
+                            )
+                          )}
+                        </ul>
+                      </div>
+                    )}
+                </div>
               ) : isNaive3d ? (
                 <div className="rounded-md border border-slate-800 bg-slate-900/50 p-3 text-slate-300 space-y-2">
                   <div className="flex items-center gap-1.5 font-medium text-white">
@@ -948,6 +1520,29 @@ export function Scene3DViewport({
                   </p>
                   <p className="leading-relaxed text-[11px] text-slate-400">
                     Click any node or edge to inspect responsibilities and config, use the camera presets above to focus a lane, or switch to <span className="text-amber-300">Demo</span> to step through the flow.
+                  </p>
+                </div>
+              ) : isAdvanced3d ? (
+                <div className="rounded-md border border-slate-800 bg-slate-900/50 p-3 text-slate-300 space-y-2">
+                  <div className="flex items-center gap-1.5 font-medium text-white">
+                    <Info className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+                    Hybrid Advanced RAG
+                  </div>
+                  <p className="leading-relaxed text-[11px] text-slate-400">
+                    Combines parallel{" "}
+                    <span style={{ color: LANE_COLORS.keyword }}>BM25 (sparse lexical)</span>{" "}
+                    and{" "}
+                    <span style={{ color: LANE_COLORS.semantic }}>Vector (dense semantic)</span>{" "}
+                    lanes into{" "}
+                    <span style={{ color: LANE_COLORS.shared }}>Client RRF</span>{" "}
+                    using <span className="font-mono text-slate-200">weight / (rank + 1)</span>{" "}
+                    so exact IDs and conceptual matches reinforce each other.
+                  </p>
+                  <p className="leading-relaxed text-[11px] text-slate-400">
+                    An{" "}
+                    <span style={{ color: LANE_COLORS.optional }}>optional cross-encoder reranker</span>{" "}
+                    (experimental) can re-score candidates before context assembly. Use the presets above to inspect each stage, or click{" "}
+                    <span className="text-amber-300">Demo</span> to step through the pipeline.
                   </p>
                 </div>
               ) : (
@@ -994,6 +1589,26 @@ export function Scene3DViewport({
                   className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[10px] leading-snug text-red-200 break-words"
                 >
                   {executionError}
+                </div>
+              )}
+              {modularStaleMetricsNotice && (
+                <div
+                  role="status"
+                  data-testid="modular-stale-metrics-notice"
+                  className="flex items-start gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-snug text-amber-200"
+                >
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400" />
+                  <span>
+                    Modular configuration changed since the last real run (metrics shown are from{" "}
+                    <span className="font-mono text-amber-100">
+                      {modularStaleMetricsNotice.previousMode}
+                    </span>
+                    ; current config is{" "}
+                    <span className="font-mono text-amber-100">
+                      {modularStaleMetricsNotice.expectedMode}
+                    </span>
+                    ). Re-run to update metrics.
+                  </span>
                 </div>
               )}
               {metrics ? (
@@ -1073,6 +1688,389 @@ export function Scene3DViewport({
                       IR metrics unavailable: {metrics.metricsReason}
                     </p>
                   )}
+
+                  {isModular3d && (
+                    <div className="space-y-2 border-t border-slate-800/70 pt-2">
+                      <div className="flex items-center justify-between gap-2 text-[9.5px] uppercase tracking-wide text-slate-400">
+                        <span>Modular Stage Telemetry</span>
+                        <span className="font-mono normal-case text-slate-500">
+                          Source: backend / N/A
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                        <div
+                          className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
+                          title="Measured wall-clock latency for corpus trace event"
+                        >
+                          <div className="text-slate-400">Corpus</div>
+                          <div
+                            className={`font-mono font-semibold ${
+                              metrics.corpusLatencyMs != null
+                                ? "text-white"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {metrics.corpusLatencyMs != null
+                              ? `${metrics.corpusLatencyMs.toFixed(1)} ms`
+                              : "N/A"}
+                          </div>
+                        </div>
+                        <div
+                          className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
+                          title="Measured latency for query_transform event (N/A when skipped or unavailable)"
+                        >
+                          <div className="text-slate-400">Query Transform</div>
+                          <div
+                            className={`font-mono font-semibold ${
+                              metrics.queryTransformLatencyMs != null
+                                ? "text-white"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {metrics.queryTransformLatencyMs != null
+                              ? `${metrics.queryTransformLatencyMs.toFixed(1)} ms`
+                              : "N/A"}
+                          </div>
+                        </div>
+                        <div
+                          className="col-span-2 rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
+                          title="Includes store open, embed, search, rerank & context"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-slate-400">
+                            <span>Retrieve (bundled)</span>
+                            <span className="text-[8.5px] text-slate-500">
+                              store/embed/search/rerank/ctx
+                            </span>
+                          </div>
+                          <div className="font-mono font-semibold text-white">
+                            {metrics.retrievalLatencyMs.toFixed(1)} ms
+                          </div>
+                        </div>
+                        <div
+                          className="rounded border border-slate-800/70 bg-slate-900/40 px-2 py-1"
+                          title="Rerank latency is bundled inside retrieval_latency_ms"
+                        >
+                          <div className="text-slate-400">Rerank Latency</div>
+                          <div className="font-mono font-semibold text-slate-400">
+                            N/A
+                            <span className="ml-1 text-[8.5px] font-normal text-slate-500">
+                              bundled
+                            </span>
+                          </div>
+                        </div>
+                        <div
+                          className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
+                          title="Measured wall-clock latency for generate trace event"
+                        >
+                          <div className="text-slate-400">LLM Generate</div>
+                          <div
+                            className={`font-mono font-semibold ${
+                              metrics.generateLatencyMs != null
+                                ? "text-white"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {metrics.generateLatencyMs != null
+                              ? `${metrics.generateLatencyMs.toFixed(1)} ms`
+                              : "N/A"}
+                          </div>
+                        </div>
+                        <div
+                          className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
+                          title="Source: backend citations array length"
+                        >
+                          <div className="text-slate-400">Citations</div>
+                          <div
+                            className={`font-mono font-semibold ${
+                              metrics.citationsCount != null
+                                ? "text-white"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {metrics.citationsCount != null
+                              ? metrics.citationsCount
+                              : "N/A"}
+                          </div>
+                        </div>
+                        <div
+                          className={`rounded border px-2 py-1 ${
+                            metrics.candidatePoolCount != null
+                              ? "border-slate-800 bg-slate-900/70"
+                              : "border-slate-800/70 bg-slate-900/40"
+                          }`}
+                          title="Source: before_after.candidates (available when reranking runs on a single query)"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-slate-400">
+                            <span>Candidate Pool</span>
+                            <span
+                              className={`text-[8.5px] ${
+                                metrics.candidatePoolCount != null
+                                  ? "text-emerald-400/80"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              {metrics.candidatePoolCount != null
+                                ? "before_after"
+                                : "unavailable"}
+                            </span>
+                          </div>
+                          <div
+                            className={`font-mono font-semibold ${
+                              metrics.candidatePoolCount != null
+                                ? "text-white"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {metrics.candidatePoolCount != null
+                              ? metrics.candidatePoolCount
+                              : "N/A"}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {!isModular3d && (isAdvanced3d || metrics.candidatePoolCount != null) && (
+                    <div className="space-y-2 border-t border-slate-800/70 pt-2">
+                      <div className="flex items-center justify-between gap-2 text-[9.5px] uppercase tracking-wide text-slate-400">
+                        <span>Hybrid / Rerank Metrics</span>
+                        <span className="font-mono normal-case text-slate-500">
+                          Source: backend / unavailable
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                        <div
+                          className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
+                          title="Source: before_after.candidates"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-slate-400">
+                            <span>Fused Pool</span>
+                            <span className="text-[8.5px] text-emerald-400/80">
+                              {metrics.candidatePoolCount != null ? "backend" : "—"}
+                            </span>
+                          </div>
+                          <div className="font-mono font-semibold text-white">
+                            {metrics.candidatePoolCount ?? "—"}
+                          </div>
+                        </div>
+                        <div
+                          className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
+                          title="Source: before_after.reranked (or chunksCount fallback)"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-slate-400">
+                            <span>Selected Top-K</span>
+                            <span className="text-[8.5px] text-emerald-400/80">
+                              backend
+                            </span>
+                          </div>
+                          <div className="font-mono font-semibold text-white">
+                            {metrics.rerankedCount ?? metrics.chunksCount}
+                          </div>
+                        </div>
+                        <div
+                          className="rounded border border-slate-800/70 bg-slate-900/40 px-2 py-1"
+                          title="Not exposed separately by backend (bundled in client_rrf)"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-slate-400">
+                            <span>BM25 Cands</span>
+                            <span className="text-[8.5px] text-slate-500">
+                              {metrics.keywordCandidatesCount != null ? "backend" : "unavailable"}
+                            </span>
+                          </div>
+                          <div className={`font-mono font-semibold ${metrics.keywordCandidatesCount != null ? "text-white" : "text-slate-400"}`}>
+                            {metrics.keywordCandidatesCount ?? "N/A"}
+                          </div>
+                        </div>
+                        <div
+                          className="rounded border border-slate-800/70 bg-slate-900/40 px-2 py-1"
+                          title="Not exposed separately by backend (bundled in client_rrf)"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-slate-400">
+                            <span>Vector Cands</span>
+                            <span className="text-[8.5px] text-slate-500">
+                              {metrics.semanticCandidatesCount != null ? "backend" : "unavailable"}
+                            </span>
+                          </div>
+                          <div className={`font-mono font-semibold ${metrics.semanticCandidatesCount != null ? "text-white" : "text-slate-400"}`}>
+                            {metrics.semanticCandidatesCount ?? "N/A"}
+                          </div>
+                        </div>
+                        <div
+                          className="rounded border border-slate-800/70 bg-slate-900/40 px-2 py-1"
+                          title="Bundled inside retrieval_latency_ms / hybrid_retrieve"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-slate-400">
+                            <span>Rerank Latency</span>
+                            <span className="text-[8.5px] text-slate-500">
+                              {metrics.rerankerLatencyMs != null ? "backend" : "unavailable"}
+                            </span>
+                          </div>
+                          <div className={`font-mono font-semibold ${metrics.rerankerLatencyMs != null ? "text-white" : "text-slate-400"}`}>
+                            {metrics.rerankerLatencyMs != null
+                              ? `${metrics.rerankerLatencyMs.toFixed(1)} ms`
+                              : "N/A"}
+                          </div>
+                        </div>
+                        <div
+                          className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
+                          title={
+                            metrics.generateLatencyMs != null
+                              ? "Source: generate trace event latency_ms"
+                              : "Source: unavailable"
+                          }
+                        >
+                          <div className="flex items-center justify-between gap-1 text-slate-400">
+                            <span>LLM Latency</span>
+                            <span
+                              className={`text-[8.5px] ${
+                                metrics.generateLatencyMs != null
+                                  ? "text-emerald-400/80"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              {metrics.generateLatencyMs != null
+                                ? "backend"
+                                : "unavailable"}
+                            </span>
+                          </div>
+                          <div
+                            className={`font-mono font-semibold ${
+                              metrics.generateLatencyMs != null
+                                ? "text-white"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {metrics.generateLatencyMs != null
+                              ? `${metrics.generateLatencyMs.toFixed(1)} ms`
+                              : "N/A"}
+                          </div>
+                        </div>
+                        <div
+                          className="col-span-2 rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
+                          title="Source: backend citations array length"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-slate-400">
+                            <span>Citations</span>
+                            <span
+                              className={`text-[8.5px] ${
+                                metrics.citationsCount != null
+                                  ? "text-emerald-400/80"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              {metrics.citationsCount != null
+                                ? "backend"
+                                : "unavailable"}
+                            </span>
+                          </div>
+                          <div className="font-mono font-semibold text-white">
+                            {metrics.citationsCount ?? "—"}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {metrics.beforeAfterPreview &&
+                    metrics.beforeAfterPreview.length > 0 && (
+                      <div className="space-y-1 border-t border-slate-800/70 pt-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px] text-slate-400">
+                          <span className="font-semibold uppercase tracking-wide">
+                            Rank Changes (Orig → New)
+                          </span>
+                          <span className="text-[8.5px] text-emerald-400/80">
+                            Source: backend
+                          </span>
+                        </div>
+                        <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
+                          <table className="w-full text-[9.5px]">
+                            <thead className="bg-slate-900 text-slate-400">
+                              <tr>
+                                <th className="px-1.5 py-1 text-left font-medium">
+                                  Doc / Sec
+                                </th>
+                                <th className="px-1 py-1 text-center font-medium">
+                                  Rank
+                                </th>
+                                <th className="px-1.5 py-1 text-right font-medium">
+                                  Δ
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/80">
+                              {metrics.beforeAfterPreview.map((row) => {
+                                const origLabel =
+                                  row.candidateRank != null
+                                    ? `#${row.candidateRank}`
+                                    : "—";
+                                const nextLabel =
+                                  row.finalRank != null
+                                    ? `#${row.finalRank}`
+                                    : "—";
+                                const deltaBadge =
+                                  row.status === "dropped"
+                                    ? {
+                                        text: "cut",
+                                        cls: "border-amber-500/40 bg-amber-500/15 text-amber-300",
+                                      }
+                                    : row.status === "new"
+                                    ? {
+                                        text: "new",
+                                        cls: "border-cyan-500/40 bg-cyan-500/15 text-cyan-300",
+                                      }
+                                    : row.rankDelta != null && row.rankDelta > 0
+                                    ? {
+                                        text: `+${row.rankDelta}`,
+                                        cls: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
+                                      }
+                                    : row.rankDelta != null && row.rankDelta < 0
+                                    ? {
+                                        text: `${row.rankDelta}`,
+                                        cls: "border-rose-500/40 bg-rose-500/15 text-rose-300",
+                                      }
+                                    : {
+                                        text: "0",
+                                        cls: "border-slate-700 bg-slate-800/80 text-slate-300",
+                                      };
+                                return (
+                                  <tr key={row.chunkId}>
+                                    <td
+                                      className="max-w-[110px] truncate px-1.5 py-1 text-slate-200"
+                                      title={`${row.docId}${row.section ? ` › ${row.section}` : ""}`}
+                                    >
+                                      <span className="font-mono">{row.docId}</span>
+                                      {row.section && (
+                                        <span className="text-slate-400">
+                                          {" "}
+                                          › {row.section}
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="px-1 py-1 text-center font-mono text-slate-300 whitespace-nowrap">
+                                      {origLabel}→{nextLabel}
+                                    </td>
+                                    <td className="px-1.5 py-1 text-right">
+                                      <span
+                                        className={`inline-block rounded border px-1 py-0 font-mono text-[8.5px] ${deltaBadge.cls}`}
+                                      >
+                                        {deltaBadge.text}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        {metrics.beforeAfterPreview.some(
+                          (row) => row.candidateScore === null
+                        ) && (
+                          <p className="text-[9px] text-slate-400">
+                            Scores: N/A (RRF unexposed)
+                          </p>
+                        )}
+                      </div>
+                    )}
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-400 leading-snug">

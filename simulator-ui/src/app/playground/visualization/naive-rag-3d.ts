@@ -51,12 +51,18 @@ export const LANE_COLORS: Record<LaneId, string> = {
   indexing: "#6366f1",
   query: "#06b6d4",
   shared: "#a855f7",
+  keyword: "#f59e0b",
+  semantic: "#38bdf8",
+  optional: "#ec4899",
 };
 
 export const LANE_LABELS: Record<LaneId, string> = {
   indexing: "Offline Indexing Lane",
   query: "Online Query Lane",
-  shared: "Shared Bi-Encoder / Vector Bridge",
+  shared: "Shared Bi-Encoder / Convergence Bridge",
+  keyword: "Keyword Retrieval Lane (BM25)",
+  semantic: "Semantic Retrieval Lane (Dense Vector)",
+  optional: "Optional / Experimental Stage",
 };
 
 export const NAIVE_RAG_3D_NODES: ArchitectureNode[] = [

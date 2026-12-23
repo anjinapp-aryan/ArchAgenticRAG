@@ -6,6 +6,7 @@ import type {
   TraceStatus,
 } from "../types";
 import type {
+  AdvancedPlanConfig,
   ArchitectureEdge,
   ArchitectureNode,
   Bounds3D,
@@ -27,6 +28,22 @@ import {
   NAIVE_RAG_3D_EDGES,
   NAIVE_RAG_3D_NODES,
 } from "./naive-rag-3d";
+import {
+  ADVANCED_2D_TO_3D_EDGE_MAP,
+  ADVANCED_2D_TO_3D_NODE_MAP,
+  ADVANCED_3D_TO_2D_EDGE_MAP,
+  ADVANCED_3D_TO_2D_NODE_MAP,
+  buildAdvancedRag3dEdges,
+  buildAdvancedRag3dNodes,
+} from "./advanced-rag-3d";
+import {
+  buildModularRag3dEdges,
+  buildModularRag3dNodes,
+  getModular2dTo3dEdgeMap,
+  getModular2dTo3dNodeMap,
+  MODULAR_3D_TO_2D_EDGE_MAP,
+  MODULAR_3D_TO_2D_NODE_MAP,
+} from "./modular-rag-3d";
 
 export {
   NAIVE_2D_TO_3D_EDGE_MAP,
@@ -38,6 +55,49 @@ export {
   LANE_COLORS,
   LANE_LABELS,
 } from "./naive-rag-3d";
+
+export {
+  ADVANCED_2D_TO_3D_EDGE_MAP,
+  ADVANCED_2D_TO_3D_NODE_MAP,
+  ADVANCED_3D_TO_2D_EDGE_MAP,
+  ADVANCED_3D_TO_2D_NODE_MAP,
+  ADVANCED_LANE_COLORS,
+  ADVANCED_RAG_CAMERA_PRESETS,
+  ADVANCED_RAG_DEMO_STEPS,
+  ADVANCED_RAG_3D_EDGES,
+  ADVANCED_RAG_3D_NODES,
+  buildAdvancedDemoSteps,
+  buildAdvancedRag3dEdges,
+  buildAdvancedRag3dNodes,
+  DEFAULT_ADVANCED_PLAN_CONFIG,
+  normalizeAdvancedConfig,
+} from "./advanced-rag-3d";
+
+export {
+  BGE_RERANKER_MODEL_ID,
+  buildModularDemoSteps,
+  buildModularRag3dEdges,
+  buildModularRag3dNodes,
+  DEFAULT_EMBEDDING_MODEL_ID,
+  DEFAULT_MODULAR_PLAN_CONFIG,
+  getActiveModularRetrieverNodeId,
+  getModular2dTo3dEdgeMap,
+  getModular2dTo3dNodeMap,
+  JINA_RERANKER_MODEL_ID,
+  MINILM_EMBEDDING_MODEL_ID,
+  MODULAR_2D_TO_3D_EDGE_MAP,
+  MODULAR_2D_TO_3D_NODE_MAP,
+  MODULAR_3D_TO_2D_EDGE_MAP,
+  MODULAR_3D_TO_2D_NODE_MAP,
+  MODULAR_BAY_LABELS,
+  MODULAR_MODULE_COLORS,
+  MODULAR_RAG_3D_EDGES,
+  MODULAR_RAG_3D_NODES,
+  MODULAR_RAG_CAMERA_PRESETS,
+  MODULAR_RAG_DEMO_STEPS,
+  MODULAR_RETRIEVER_NODE_ID,
+  normalizeModularConfig,
+} from "./modular-rag-3d";
 
 interface RawLayoutNode {
   id: string;
@@ -578,6 +638,7 @@ export function buildVisualizationPlan(
     meta?: StrategyMeta;
     trace?: TraceEvent[];
     modularConfig?: ModularPlanConfig;
+    advancedConfig?: AdvancedPlanConfig;
     activeStepIndex?: number | null;
   } = {}
 ): VisualizationPlan {
@@ -587,6 +648,7 @@ export function buildVisualizationPlan(
     meta,
     trace = [],
     modularConfig,
+    advancedConfig,
     activeStepIndex = null,
   } = options;
 
@@ -624,6 +686,68 @@ export function buildVisualizationPlan(
       edges: NAIVE_RAG_3D_EDGES.map((edge) => ({ ...edge })),
       source: "naive-3d",
       executionSource,
+    };
+  }
+
+  if (strategy === "advanced" && rendererMode === "3d") {
+    const advNodes = buildAdvancedRag3dNodes(advancedConfig);
+    const advEdges = buildAdvancedRag3dEdges(advancedConfig);
+    const statusMap = deriveNodeStatuses(advNodes, trace, activeStepIndex);
+    return {
+      architectureId: strategy,
+      metadata: {
+        ...baseMetadata,
+        isSample3dTopology: false,
+        sampleNote:
+          executionSource === "demo"
+            ? "Demo / simulated Advanced RAG flow animation only — no backend call executed and no real metrics generated."
+            : executionSource === "real"
+            ? "Status badges reflect real POST /api/playground/run trace events (BM25, dense, and RRF share the combined hybrid_retrieve event; Query Transform is pass-through)."
+            : "Static Advanced RAG hybrid architecture (parallel BM25 + dense vector lanes converging into client RRF, optional experimental reranker).",
+      },
+      canvas2d: { width: raw.width, height: raw.height },
+      nodes: advNodes.map((node) => ({
+        ...node,
+        status:
+          executionSource === "real" && node.matchSteps.length > 0
+            ? statusMap[node.id]
+            : undefined,
+      })),
+      edges: advEdges,
+      source: "advanced-3d",
+      executionSource,
+      advancedConfig,
+    };
+  }
+
+  if (strategy === "modular" && rendererMode === "3d") {
+    const modNodes = buildModularRag3dNodes(modularConfig);
+    const modEdges = buildModularRag3dEdges(modularConfig);
+    const statusMap = deriveNodeStatuses(modNodes, trace, activeStepIndex);
+    return {
+      architectureId: strategy,
+      metadata: {
+        ...baseMetadata,
+        isSample3dTopology: false,
+        sampleNote:
+          executionSource === "demo"
+            ? "Demo / simulated Modular RAG flow animation only — no backend call executed and no real metrics generated."
+            : executionSource === "real"
+            ? "Status badges reflect real POST /api/playground/run trace events (embedding, vector store, active retriever, rerank, and context builder share bundled retrieval_latency_ms; inactive slots never show execution status)."
+            : "Static Modular RAG composable architecture across 6 module bays (configurable loader/chunker, embedding, query transform, swappable retriever bay, optional reranker, context builder, LLM).",
+      },
+      canvas2d: { width: raw.width, height: raw.height },
+      nodes: modNodes.map((node) => ({
+        ...node,
+        status:
+          executionSource === "real" && node.matchSteps.length > 0
+            ? statusMap[node.id]
+            : undefined,
+      })),
+      edges: modEdges,
+      source: "modular-3d",
+      executionSource,
+      modularConfig,
     };
   }
 
@@ -728,12 +852,30 @@ export function resolveSelectedNodeId(
       return targetId;
     }
   }
+  if (plan.architectureId === "advanced") {
+    const is3dAdv = plan.source === "advanced-3d";
+    const targetId = is3dAdv
+      ? ADVANCED_2D_TO_3D_NODE_MAP[selectedNodeId]
+      : ADVANCED_3D_TO_2D_NODE_MAP[selectedNodeId];
+    if (targetId && plan.nodes.some((n) => n.id === targetId)) {
+      return targetId;
+    }
+  }
+  if (plan.architectureId === "modular") {
+    const is3dMod = plan.source === "modular-3d";
+    const targetId = is3dMod
+      ? getModular2dTo3dNodeMap(plan.modularConfig)[selectedNodeId]
+      : MODULAR_3D_TO_2D_NODE_MAP[selectedNodeId];
+    if (targetId && plan.nodes.some((n) => n.id === targetId)) {
+      return targetId;
+    }
+  }
   return null;
 }
 
 /**
- * Resolves a stored selected edge ID against the active plan, bridging Naive RAG's
- * 2D SVG edges and 9-edge converging 3D edges without losing selection state.
+ * Resolves a stored selected edge ID against the active plan, bridging Naive RAG's,
+ * Advanced RAG's, and Modular RAG's 2D SVG edges and dedicated 3D edges without losing selection state.
  */
 export function resolveSelectedEdgeId(
   plan: VisualizationPlan,
@@ -749,6 +891,24 @@ export function resolveSelectedEdgeId(
     const targetId = is3dNaive
       ? NAIVE_2D_TO_3D_EDGE_MAP[selectedEdgeId]
       : NAIVE_3D_TO_2D_EDGE_MAP[selectedEdgeId];
+    if (targetId && plan.edges.some((e) => e.id === targetId)) {
+      return targetId;
+    }
+  }
+  if (plan.architectureId === "advanced") {
+    const is3dAdv = plan.source === "advanced-3d";
+    const targetId = is3dAdv
+      ? ADVANCED_2D_TO_3D_EDGE_MAP[selectedEdgeId]
+      : ADVANCED_3D_TO_2D_EDGE_MAP[selectedEdgeId];
+    if (targetId && plan.edges.some((e) => e.id === targetId)) {
+      return targetId;
+    }
+  }
+  if (plan.architectureId === "modular") {
+    const is3dMod = plan.source === "modular-3d";
+    const targetId = is3dMod
+      ? getModular2dTo3dEdgeMap(plan.modularConfig)[selectedEdgeId]
+      : MODULAR_3D_TO_2D_EDGE_MAP[selectedEdgeId];
     if (targetId && plan.edges.some((e) => e.id === targetId)) {
       return targetId;
     }
@@ -846,6 +1006,35 @@ export function toMetricsSnapshot(
   response: PlaygroundResponse | null
 ): ExecutionMetricsSnapshot | null {
   if (!response) return null;
+  const trace = Array.isArray(response.trace) ? response.trace : [];
+  const corpusEvent = trace.find((ev) => ev.step === "corpus");
+  const queryTransformEvent = trace.find((ev) => ev.step === "query_transform");
+  const generateEvent = trace.find((ev) => ev.step === "generate");
+  const rerankEvent = trace.find((ev) => ev.step === "rerank");
+  const beforeAfter = response.before_after ?? null;
+  const rankChangesSummary = beforeAfter
+    ? {
+        promoted: beforeAfter.comparisons.filter((c) => c.status === "promoted").length,
+        demoted: beforeAfter.comparisons.filter((c) => c.status === "demoted").length,
+        unchanged: beforeAfter.comparisons.filter((c) => c.status === "unchanged").length,
+        dropped: beforeAfter.comparisons.filter((c) => c.status === "dropped").length,
+        added: beforeAfter.comparisons.filter((c) => c.status === "new").length,
+      }
+    : null;
+  const beforeAfterPreview = beforeAfter
+    ? beforeAfter.comparisons.slice(0, 6).map((row) => ({
+        chunkId: row.chunk_id,
+        docId: row.doc_id,
+        section: row.section,
+        candidateRank: row.candidate_rank,
+        finalRank: row.final_rank,
+        rankDelta: row.rank_delta,
+        candidateScore: row.candidate_score,
+        finalScore: row.final_score,
+        status: row.status,
+      }))
+    : null;
+
   return {
     retrievalLatencyMs: response.retrieval_latency_ms,
     totalLatencyMs: response.total_latency_ms,
@@ -866,6 +1055,34 @@ export function toMetricsSnapshot(
     providerUsed: response.provider_used,
     modelUsed: response.model_used,
     retrieverMode: response.retriever_mode,
+    candidatePoolCount: beforeAfter ? beforeAfter.candidates.length : null,
+    rerankedCount: beforeAfter ? beforeAfter.reranked.length : null,
+    // Backend does not expose separate BM25/dense branch counts or standalone reranker latency.
+    keywordCandidatesCount: null,
+    semanticCandidatesCount: null,
+    rerankerLatencyMs: null,
+    corpusLatencyMs:
+      corpusEvent && corpusEvent.latency_ms > 0 ? corpusEvent.latency_ms : null,
+    queryTransformLatencyMs:
+      queryTransformEvent &&
+      queryTransformEvent.status !== "skipped" &&
+      queryTransformEvent.latency_ms > 0
+        ? queryTransformEvent.latency_ms
+        : null,
+    generateLatencyMs:
+      generateEvent && generateEvent.latency_ms > 0
+        ? generateEvent.latency_ms
+        : null,
+    citationsCount: Array.isArray(response.citations)
+      ? response.citations.length
+      : null,
+    rankChangesSummary,
+    beforeAfterPreview,
+    beforeAfterCandidateMethod: beforeAfter?.candidate_method ?? null,
+    beforeAfterFinalMethod: beforeAfter?.final_method ?? null,
+    advancedRerankerActive: rerankEvent
+      ? rerankEvent.status === "completed"
+      : null,
   };
 }
 

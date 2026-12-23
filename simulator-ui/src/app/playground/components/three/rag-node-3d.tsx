@@ -10,6 +10,11 @@ import type {
 } from "../../visualization/types";
 import { getCategoryColor, getStatusColor } from "../../visualization/plans";
 import { LANE_COLORS } from "../../visualization/naive-rag-3d";
+import { ADVANCED_LANE_COLORS } from "../../visualization/advanced-rag-3d";
+import {
+  MODULAR_MODULE_COLORS,
+  type ModularModuleGroup,
+} from "../../visualization/modular-rag-3d";
 
 interface RagNode3DProps {
   node: ArchitectureNode;
@@ -33,6 +38,22 @@ const STATUS_LABELS: Record<string, string> = {
   fallback: "FALLBACK",
   error: "ERR",
 };
+
+const BM25_BAR_SPECS: ReadonlyArray<{
+  x: number;
+  z: number;
+  h: number;
+  accent: boolean;
+}> = [
+  { x: -0.46, z: -0.22, h: 0.92, accent: true },
+  { x: -0.16, z: -0.22, h: 0.68, accent: true },
+  { x: 0.16, z: -0.22, h: 0.5, accent: false },
+  { x: 0.46, z: -0.22, h: 0.36, accent: false },
+  { x: -0.46, z: 0.22, h: 0.58, accent: false },
+  { x: -0.16, z: 0.22, h: 0.82, accent: true },
+  { x: 0.16, z: 0.22, h: 0.42, accent: false },
+  { x: 0.46, z: 0.22, h: 0.64, accent: true },
+];
 
 export function RagNode3D({
   node,
@@ -68,12 +89,57 @@ export function RagNode3D({
     return () => mq.removeEventListener("change", handleChange);
   }, []);
 
+  const isModularNode = node.metadata?.isModularNode === true;
+  const isModularDisabled = isModularNode && node.metadata?.enabled === false;
+  const isModularSelectedRetriever =
+    isModularNode && node.metadata?.isSelectedRetriever === true;
+  const isModularExperimental =
+    isModularNode && node.metadata?.experimental === true;
+  const isModularOptional = isModularNode && node.metadata?.optional === true;
+  const isModularConfigurable =
+    isModularNode && node.metadata?.configurable === true;
+  const modularGroup = isModularNode
+    ? (node.metadata?.moduleGroup as ModularModuleGroup | undefined)
+    : undefined;
+
   const isSharedBiEncoder =
+    !isModularNode &&
     node.category === "embedding" &&
     (node.id === "embedding_model" || node.lane === "shared");
 
+  const isPassthrough =
+    node.metadata?.implementedInBackend === false ||
+    node.metadata?.stageKind === "passthrough";
+  const isReranker = node.id === "reranker";
+  const isRerankerEnabled = isReranker ? node.metadata?.enabled !== false : true;
+  const isDisabledOptional =
+    (isReranker && !isRerankerEnabled) || isModularDisabled;
+  const isBm25Node = node.id === "bm25_retrieval";
+  const isAdvancedQueryEmbed =
+    node.id === "query_embedding" && node.lane === "semantic";
+  const isAdvancedVectorRetrieval =
+    node.id === "vector_retrieval" && node.lane === "semantic";
+  const isHybridNode = node.id === "hybrid_retrieval";
+  const isRrfNode = node.id === "rrf_fusion";
+
   const baseColor = useMemo(() => {
+    if (isModularNode) {
+      if (isModularDisabled) return "#64748b";
+      if (modularGroup && modularGroup in MODULAR_MODULE_COLORS) {
+        return MODULAR_MODULE_COLORS[modularGroup];
+      }
+      return getCategoryColor(node.category);
+    }
+    if (isPassthrough || isDisabledOptional) {
+      return ADVANCED_LANE_COLORS.passthrough;
+    }
     if (isSharedBiEncoder) return LANE_COLORS.shared;
+    if (node.lane === "keyword") return ADVANCED_LANE_COLORS.keyword;
+    if (node.lane === "semantic") return ADVANCED_LANE_COLORS.semantic;
+    if (isReranker || node.lane === "optional") {
+      return ADVANCED_LANE_COLORS.optional;
+    }
+    if (isHybridNode || isRrfNode) return ADVANCED_LANE_COLORS.shared;
     if (node.category === "source" && node.lane === "indexing") {
       return LANE_COLORS.indexing;
     }
@@ -87,12 +153,42 @@ export function RagNode3D({
       return "#22d3ee";
     }
     return getCategoryColor(node.category);
-  }, [isSharedBiEncoder, node.category, node.lane]);
+  }, [
+    isDisabledOptional,
+    isHybridNode,
+    isModularDisabled,
+    isModularNode,
+    isPassthrough,
+    isReranker,
+    isRrfNode,
+    isSharedBiEncoder,
+    modularGroup,
+    node.category,
+    node.lane,
+  ]);
 
   const statusColor = useMemo(() => {
-    if (executionSource !== "real") return null;
+    if (executionSource !== "real" || isPassthrough) {
+      return null;
+    }
+    if (isModularDisabled) {
+      if (node.status === "skipped" || node.status === "fallback") {
+        return getStatusColor(node.status);
+      }
+      return null;
+    }
+    if (isDisabledOptional) {
+      return null;
+    }
     return isRunning ? "#22d3ee" : getStatusColor(node.status);
-  }, [executionSource, isRunning, node.status]);
+  }, [
+    executionSource,
+    isDisabledOptional,
+    isModularDisabled,
+    isPassthrough,
+    isRunning,
+    node.status,
+  ]);
 
   const accentColor =
     executionSource === "demo" && isDemoActive
@@ -100,27 +196,40 @@ export function RagNode3D({
       : statusColor ?? baseColor;
 
   const isHighlighted = isSelected || isHovered || isActiveStep || isDemoActive;
+  const isMutedInactive = isPassthrough || isDisabledOptional;
 
   const emissiveIntensity = isSelected
-    ? 0.92
+    ? isMutedInactive
+      ? 0.42
+      : 0.92
     : isDemoActive
-    ? 0.84
+    ? isMutedInactive
+      ? 0.48
+      : 0.84
     : isHovered || isActiveStep
-    ? 0.7
+    ? isMutedInactive
+      ? 0.34
+      : 0.7
     : isNeighbor
-    ? 0.46
-    : executionSource === "real" && isRunning
+    ? isMutedInactive
+      ? 0.16
+      : 0.46
+    : executionSource === "real" && isRunning && !isMutedInactive
     ? 0.52
     : isDimmed
     ? executionSource === "demo"
       ? 0.16
       : 0.08
+    : isMutedInactive
+    ? 0.11
     : 0.28;
 
   const bodyOpacity = isDimmed
     ? executionSource === "demo"
-      ? 0.68
-      : 0.45
+      ? 0.56
+      : 0.38
+    : isMutedInactive
+    ? 0.58
     : 0.96;
 
   useFrame((state, rawDelta) => {
@@ -133,12 +242,15 @@ export function RagNode3D({
         const shouldFloat =
           isSelected ||
           isDemoActive ||
-          (executionSource === "real" && (isRunning || isActiveStep));
-        const floatAmp = isSelected || isDemoActive
-          ? 0.075
-          : shouldFloat
-          ? 0.045
-          : 0.0;
+          (executionSource === "real" &&
+            !isMutedInactive &&
+            (isRunning || isActiveStep));
+        const floatAmp =
+          isSelected || isDemoActive
+            ? 0.075
+            : shouldFloat
+            ? 0.045
+            : 0.0;
         const offset = node.position3d[0] * 0.35;
         const targetY =
           node.position3d[1] +
@@ -180,6 +292,412 @@ export function RagNode3D({
   };
 
   const renderShape = () => {
+    // Advanced RAG specialized geometries (Naive RAG nodes continue straight into the switch below).
+    if (isPassthrough) {
+      return (
+        <group>
+          {/* Translucent hollow core signaling unmodified pass-through */}
+          <mesh>
+            <boxGeometry args={[1.34, 0.56, 0.96]} />
+            <meshStandardMaterial
+              color="#1e293b"
+              metalness={0.25}
+              roughness={0.6}
+              transparent
+              opacity={isDimmed ? 0.1 : 0.2}
+              depthWrite={false}
+            />
+          </mesh>
+          {/* Outer slate wireframe bezel */}
+          <mesh>
+            <boxGeometry args={[1.4, 0.62, 1.02]} />
+            <meshBasicMaterial
+              color={accentColor}
+              wireframe
+              transparent
+              opacity={isSelected || isHovered || isDemoActive ? 0.85 : isDimmed ? 0.25 : 0.58}
+            />
+          </mesh>
+          {/* Subtle top/bottom bezel rails */}
+          {[-0.31, 0.31].map((railY) => (
+            <mesh key={railY} position={[0, railY, 0]}>
+              <boxGeometry args={[1.44, 0.03, 1.06]} />
+              <meshStandardMaterial
+                color="#334155"
+                emissive={accentColor}
+                emissiveIntensity={emissiveIntensity * 0.6}
+                transparent
+                opacity={isDimmed ? 0.28 : 0.65}
+              />
+            </mesh>
+          ))}
+          {/* Horizontal straight-through conduit bar */}
+          <mesh rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.045, 0.045, 1.56, 12]} />
+            <meshStandardMaterial
+              color={accentColor}
+              emissive={accentColor}
+              emissiveIntensity={emissiveIntensity * 0.7}
+              transparent
+              opacity={isDimmed ? 0.3 : 0.7}
+            />
+          </mesh>
+        </group>
+      );
+    }
+
+    if (isBm25Node) {
+      return (
+        <group>
+          {/* Dark amber-rimmed base plinth */}
+          <mesh castShadow receiveShadow position={[0, -0.32, 0]}>
+            <boxGeometry args={[1.46, 0.18, 1.06]} />
+            <meshStandardMaterial
+              color="#1c1306"
+              metalness={0.58}
+              roughness={0.32}
+              transparent={isDimmed}
+              opacity={bodyOpacity}
+            />
+          </mesh>
+          <mesh position={[0, -0.22, 0]}>
+            <boxGeometry args={[1.48, 0.032, 1.08]} />
+            <meshStandardMaterial
+              color={accentColor}
+              emissive={accentColor}
+              emissiveIntensity={Math.max(0.24, emissiveIntensity * 0.8)}
+            />
+          </mesh>
+          {/* Lexical token-matrix / ranked bar-chart pillar cluster */}
+          {BM25_BAR_SPECS.map((bar, idx) => (
+            <group key={idx} position={[bar.x, -0.21 + bar.h / 2, bar.z]}>
+              <mesh castShadow receiveShadow>
+                <boxGeometry args={[0.19, bar.h, 0.22]} />
+                <meshStandardMaterial
+                  color={bar.accent ? "#2e1d06" : "#1f1508"}
+                  emissive={accentColor}
+                  emissiveIntensity={bar.accent ? emissiveIntensity * 0.95 : emissiveIntensity * 0.42}
+                  metalness={0.45}
+                  roughness={0.28}
+                  transparent={isDimmed}
+                  opacity={bodyOpacity}
+                />
+              </mesh>
+              <mesh position={[0, bar.h / 2 + 0.018, 0]}>
+                <boxGeometry args={[0.2, 0.032, 0.23]} />
+                <meshStandardMaterial
+                  color={accentColor}
+                  emissive={accentColor}
+                  emissiveIntensity={bar.accent ? Math.max(0.4, emissiveIntensity * 1.05) : emissiveIntensity * 0.55}
+                />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      );
+    }
+
+    if (isAdvancedQueryEmbed) {
+      return (
+        <group>
+          {/* Single-purpose dense query bi-encoder cylinder */}
+          <mesh castShadow receiveShadow>
+            <cylinderGeometry args={[0.58, 0.62, 0.68, 28]} />
+            <meshStandardMaterial
+              color="#0b1726"
+              metalness={0.58}
+              roughness={0.28}
+              transparent={isDimmed}
+              opacity={bodyOpacity}
+            />
+          </mesh>
+          {/* Primary sky encoding ring */}
+          <mesh position={[0, 0.06, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.68, 0.042, 12, 36]} />
+            <meshStandardMaterial
+              color={accentColor}
+              emissive={accentColor}
+              emissiveIntensity={Math.max(0.35, emissiveIntensity)}
+              roughness={0.2}
+            />
+          </mesh>
+          {/* Subtle upper violet-sky bevel collar */}
+          <mesh position={[0, 0.36, 0]}>
+            <cylinderGeometry args={[0.48, 0.56, 0.06, 24]} />
+            <meshStandardMaterial
+              color="#1e1b4b"
+              metalness={0.55}
+              roughness={0.26}
+              transparent={isDimmed}
+              opacity={bodyOpacity}
+            />
+          </mesh>
+          <mesh position={[0, 0.4, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.46, 0.025, 10, 28]} />
+            <meshStandardMaterial
+              color="#818cf8"
+              emissive="#818cf8"
+              emissiveIntensity={isDimmed ? 0.1 : emissiveIntensity * 0.72}
+            />
+          </mesh>
+          {/* Inner vector pulse bead */}
+          <mesh position={[0, 0.54, 0]}>
+            <octahedronGeometry args={[0.14, 0]} />
+            <meshStandardMaterial
+              color={accentColor}
+              emissive={accentColor}
+              emissiveIntensity={Math.max(0.38, emissiveIntensity)}
+            />
+          </mesh>
+        </group>
+      );
+    }
+
+    if (isAdvancedVectorRetrieval) {
+      return (
+        <group>
+          <mesh castShadow receiveShadow position={[0, -0.1, 0]}>
+            <cylinderGeometry args={[0.62, 0.72, 0.56, 28]} />
+            <meshStandardMaterial
+              color="#081b2a"
+              metalness={0.56}
+              roughness={0.28}
+              transparent={isDimmed}
+              opacity={bodyOpacity}
+            />
+          </mesh>
+          <mesh position={[0, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.82, 0.044, 12, 40]} />
+            <meshStandardMaterial
+              color={accentColor}
+              emissive={accentColor}
+              emissiveIntensity={Math.max(0.35, emissiveIntensity)}
+              roughness={0.2}
+            />
+          </mesh>
+          <mesh position={[0, 0.34, 0]}>
+            <cylinderGeometry args={[0.25, 0.33, 0.36, 16]} />
+            <meshStandardMaterial
+              color="#0d2f47"
+              emissive={accentColor}
+              emissiveIntensity={emissiveIntensity * 0.48}
+              metalness={0.5}
+              roughness={0.22}
+              transparent={isDimmed}
+              opacity={bodyOpacity}
+            />
+          </mesh>
+          <mesh position={[0, 0.54, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.27, 0.028, 10, 28]} />
+            <meshStandardMaterial
+              color={accentColor}
+              emissive={accentColor}
+              emissiveIntensity={emissiveIntensity}
+            />
+          </mesh>
+        </group>
+      );
+    }
+
+    if (isHybridNode) {
+      return (
+        <group>
+          {/* Main violet convergence chamber */}
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[1.38, 0.68, 1.06]} />
+            <meshStandardMaterial
+              color="#150f29"
+              metalness={0.56}
+              roughness={0.28}
+              transparent={isDimmed}
+              opacity={bodyOpacity}
+            />
+          </mesh>
+          <mesh position={[0, 0.36, 0]}>
+            <boxGeometry args={[1.42, 0.055, 1.1]} />
+            <meshStandardMaterial
+              color={accentColor}
+              emissive={accentColor}
+              emissiveIntensity={Math.max(0.34, emissiveIntensity)}
+            />
+          </mesh>
+          {/* Back intake tab (-z) — BM25 Keyword Lane A */}
+          <mesh castShadow position={[0, 0.0, -0.62]}>
+            <boxGeometry args={[0.66, 0.36, 0.24]} />
+            <meshStandardMaterial
+              color="#2b1b06"
+              emissive={ADVANCED_LANE_COLORS.keyword}
+              emissiveIntensity={isDimmed ? 0.12 : Math.max(0.32, emissiveIntensity * 0.85)}
+              metalness={0.48}
+              roughness={0.28}
+            />
+          </mesh>
+          <mesh position={[0, 0.2, -0.62]}>
+            <boxGeometry args={[0.68, 0.04, 0.26]} />
+            <meshStandardMaterial
+              color={ADVANCED_LANE_COLORS.keyword}
+              emissive={ADVANCED_LANE_COLORS.keyword}
+              emissiveIntensity={isDimmed ? 0.12 : 0.65}
+            />
+          </mesh>
+          {/* Front intake tab (+z) — Dense Vector Lane B */}
+          <mesh castShadow position={[0, 0.0, 0.62]}>
+            <boxGeometry args={[0.66, 0.36, 0.24]} />
+            <meshStandardMaterial
+              color="#072233"
+              emissive={ADVANCED_LANE_COLORS.semantic}
+              emissiveIntensity={isDimmed ? 0.12 : Math.max(0.32, emissiveIntensity * 0.85)}
+              metalness={0.48}
+              roughness={0.28}
+            />
+          </mesh>
+          <mesh position={[0, 0.2, 0.62]}>
+            <boxGeometry args={[0.68, 0.04, 0.26]} />
+            <meshStandardMaterial
+              color={ADVANCED_LANE_COLORS.semantic}
+              emissive={ADVANCED_LANE_COLORS.semantic}
+              emissiveIntensity={isDimmed ? 0.12 : 0.65}
+            />
+          </mesh>
+          {/* Center fusion ridge */}
+          <mesh position={[0, 0.42, 0]}>
+            <boxGeometry args={[0.88, 0.08, 0.14]} />
+            <meshStandardMaterial
+              color={accentColor}
+              emissive={accentColor}
+              emissiveIntensity={Math.max(0.38, emissiveIntensity)}
+            />
+          </mesh>
+        </group>
+      );
+    }
+
+    if (isRrfNode) {
+      return (
+        <group>
+          {/* Tapered RRF funnel pedestal */}
+          <mesh castShadow receiveShadow position={[0, -0.34, 0]}>
+            <cylinderGeometry args={[0.4, 0.56, 0.16, 8]} />
+            <meshStandardMaterial
+              color="#140d28"
+              metalness={0.6}
+              roughness={0.26}
+              transparent={isDimmed}
+              opacity={bodyOpacity}
+            />
+          </mesh>
+          {/* Three stacked tapered frustum rings forming a rank-fusion funnel */}
+          {[
+            { y: -0.16, topR: 0.54, botR: 0.42, ringR: 0.55, color: accentColor },
+            { y: 0.06, topR: 0.68, botR: 0.54, ringR: 0.69, color: accentColor },
+            { y: 0.28, topR: 0.84, botR: 0.68, ringR: 0.85, color: accentColor },
+          ].map((tier, idx) => (
+            <group key={idx} position={[0, tier.y, 0]}>
+              <mesh castShadow receiveShadow>
+                <cylinderGeometry args={[tier.topR, tier.botR, 0.15, 8]} />
+                <meshStandardMaterial
+                  color={idx === 2 ? "#211442" : "#181031"}
+                  metalness={0.54}
+                  roughness={0.26}
+                  transparent={isDimmed}
+                  opacity={bodyOpacity}
+                />
+              </mesh>
+              <mesh position={[0, 0.075, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                <torusGeometry args={[tier.ringR, 0.032, 10, 32]} />
+                <meshStandardMaterial
+                  color={tier.color}
+                  emissive={tier.color}
+                  emissiveIntensity={Math.max(0.32, emissiveIntensity * (0.75 + idx * 0.15))}
+                  roughness={0.2}
+                />
+              </mesh>
+            </group>
+          ))}
+          {/* Rotating violet lattice crown */}
+          <group ref={crystalRef} position={[0, 0.72, 0]}>
+            <mesh>
+              <octahedronGeometry args={[0.24, 0]} />
+              <meshStandardMaterial
+                color={accentColor}
+                emissive={accentColor}
+                emissiveIntensity={Math.max(0.45, emissiveIntensity)}
+                metalness={0.35}
+                roughness={0.18}
+              />
+            </mesh>
+            <mesh>
+              <torusGeometry args={[0.36, 0.022, 8, 28]} />
+              <meshStandardMaterial
+                color={accentColor}
+                emissive={accentColor}
+                emissiveIntensity={isDimmed ? 0.12 : 0.65}
+              />
+            </mesh>
+          </group>
+        </group>
+      );
+    }
+
+    if (isReranker) {
+      const barColor = isRerankerEnabled
+        ? ADVANCED_LANE_COLORS.optional
+        : "#475569";
+      const housingColor = isRerankerEnabled ? "#211020" : "#101622";
+      const trimColor = isRerankerEnabled ? "#f59e0b" : "#475569";
+      return (
+        <group>
+          {/* Cross-encoder gate housing */}
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[1.38, 0.64, 0.94]} />
+            <meshStandardMaterial
+              color={housingColor}
+              metalness={isRerankerEnabled ? 0.5 : 0.35}
+              roughness={isRerankerEnabled ? 0.3 : 0.52}
+              transparent={isDimmed || !isRerankerEnabled}
+              opacity={bodyOpacity}
+            />
+          </mesh>
+          {/* Top accent bar */}
+          <mesh position={[0, 0.34, 0]}>
+            <boxGeometry args={[1.42, 0.052, 0.98]} />
+            <meshStandardMaterial
+              color={accentColor}
+              emissive={accentColor}
+              emissiveIntensity={emissiveIntensity}
+              transparent={!isRerankerEnabled}
+              opacity={isRerankerEnabled ? 1 : 0.55}
+            />
+          </mesh>
+          {/* Dual crossed bars (front & back faces) representing joint (query × doc) scoring */}
+          {[0.485, -0.485].map((faceZ) => (
+            <group key={faceZ} position={[0, 0, faceZ]}>
+              <mesh rotation={[0, 0, Math.PI / 5]}>
+                <boxGeometry args={[1.18, 0.075, 0.04]} />
+                <meshStandardMaterial
+                  color={barColor}
+                  emissive={barColor}
+                  emissiveIntensity={isRerankerEnabled ? Math.max(0.32, emissiveIntensity * 0.95) : 0.08}
+                  transparent={!isRerankerEnabled}
+                  opacity={isRerankerEnabled ? 0.95 : 0.5}
+                />
+              </mesh>
+              <mesh rotation={[0, 0, -Math.PI / 5]}>
+                <boxGeometry args={[1.18, 0.075, 0.04]} />
+                <meshStandardMaterial
+                  color={trimColor}
+                  emissive={trimColor}
+                  emissiveIntensity={isRerankerEnabled ? Math.max(0.26, emissiveIntensity * 0.72) : 0.06}
+                  transparent={!isRerankerEnabled}
+                  opacity={isRerankerEnabled ? 0.9 : 0.45}
+                />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      );
+    }
+
     switch (node.category) {
       case "embedding":
         if (isSharedBiEncoder) {
@@ -420,7 +938,7 @@ export function RagNode3D({
         );
 
       case "processing":
-        if (node.id === "chunking") {
+        if (node.id === "chunking" || node.id === "document_chunker") {
           return (
             <group>
               {/* Stacked slice plates representing semantic chunks */}
@@ -449,7 +967,7 @@ export function RagNode3D({
             </group>
           );
         }
-        if (node.id === "prompt_context") {
+        if (node.id === "prompt_context" || node.id === "context_builder") {
           return (
             <group>
               {/* Converging layered context plates */}
@@ -728,11 +1246,145 @@ export function RagNode3D({
       ? 1.44
       : isSharedBiEncoder
       ? 1.42
+      : isRrfNode
+      ? 1.36
       : node.category === "storage"
       ? 1.2
+      : isBm25Node
+      ? 1.18
       : node.category === "output"
       ? 1.12
+      : isReranker
+      ? 1.08
       : 1.04;
+
+  const isAdvancedSpineOrLane =
+    node.lane === "keyword" ||
+    node.lane === "semantic" ||
+    node.lane === "optional" ||
+    node.id === "hybrid_retrieval" ||
+    node.id === "rrf_fusion" ||
+    node.id === "context_assembly" ||
+    ((node.id === "user_query" || node.id === "llm" || node.id === "answer") &&
+      node.position3d[2] === 0);
+
+  const ADVANCED_LABEL_Y: Record<string, number> = {
+    user_query: 1.12,
+    query_transform: -0.94,
+    bm25_retrieval: 1.24,
+    query_embedding: -0.94,
+    vector_retrieval: 1.12,
+    hybrid_retrieval: 1.26,
+    rrf_fusion: -0.98,
+    reranker: 1.24,
+    context_assembly: -0.96,
+    llm: 1.62,
+    answer: -0.96,
+  };
+
+  const MODULAR_LABEL_Y: Record<string, number> = {
+    corpus_loader: 1.04,
+    document_chunker: -0.78,
+    embedding_model: 1.18,
+    vector_store: -0.78,
+    user_query: -0.78,
+    query_transform: 1.08,
+    dense_retriever: 1.15,
+    mmr_retriever: 1.0,
+    hybrid_retriever: -0.82,
+    reranker: 1.12,
+    context_builder: -0.86,
+    llm: 1.48,
+    answer: -0.82,
+  };
+
+  const isAdvancedLabelNode =
+    !isModularNode && isAdvancedSpineOrLane && node.id in ADVANCED_LABEL_Y;
+  const effectiveLabelY = isModularNode && node.id in MODULAR_LABEL_Y
+    ? MODULAR_LABEL_Y[node.id]
+    : isAdvancedLabelNode
+    ? ADVANCED_LABEL_Y[node.id]
+    : labelY;
+
+  const isCompactLabel = isAdvancedLabelNode || isModularNode;
+  const showInputPort =
+    isModularNode &&
+    node.id !== "corpus_loader" &&
+    node.id !== "user_query";
+  const showOutputPort = isModularNode && node.id !== "answer";
+  const portOffsetX =
+    node.category === "storage" || node.category === "retrieval"
+      ? 0.8
+      : node.category === "ai"
+      ? 0.78
+      : 0.76;
+
+  // Modular badges capped strictly at 2 pills per node for readability.
+  const modularBadges: Array<{
+    text: string;
+    className: string;
+    style?: { backgroundColor: string };
+  }> = [];
+  if (isModularNode) {
+    if (executionSource === "demo" && isDemoActive) {
+      modularBadges.push({
+        text: "DEMO",
+        className: "rounded bg-purple-400 px-1 py-px text-[8px] font-bold text-slate-950",
+      });
+    } else if (executionSource === "real" && isRunning && !isModularDisabled) {
+      modularBadges.push({
+        text: "RUN",
+        className: "rounded bg-cyan-400 px-1 py-px text-[8px] font-bold text-slate-950",
+      });
+    } else if (
+      executionSource === "real" &&
+      node.status &&
+      STATUS_LABELS[node.status] &&
+      (!isModularDisabled ||
+        node.status === "skipped" ||
+        node.status === "fallback")
+    ) {
+      modularBadges.push({
+        text: STATUS_LABELS[node.status],
+        className: "rounded px-1 py-px text-[8px] font-bold text-slate-950",
+        style: { backgroundColor: statusColor ?? "#10b981" },
+      });
+    } else if (isModularDisabled) {
+      modularBadges.push({
+        text: "OFF",
+        className:
+          "rounded border border-slate-500/60 bg-slate-800/90 px-1 py-px text-[8px] font-bold tracking-wide text-slate-300",
+      });
+    }
+
+    if (modularBadges.length < 2) {
+      if (isModularSelectedRetriever) {
+        modularBadges.push({
+          text: "ACTIVE",
+          className:
+            "rounded border border-sky-400/70 bg-sky-500/25 px-1 py-px text-[8px] font-bold tracking-wide text-sky-200",
+        });
+      } else if (isModularExperimental) {
+        modularBadges.push({
+          text: "EXP",
+          className:
+            "rounded border border-pink-400/65 bg-pink-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-pink-200",
+        });
+      } else if (isModularOptional && !isModularDisabled) {
+        modularBadges.push({
+          text: "OPT",
+          className:
+            "rounded border border-violet-400/60 bg-violet-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-violet-200",
+        });
+      } else if (isModularConfigurable && !isModularDisabled) {
+        modularBadges.push({
+          text: "CFG",
+          className:
+            "rounded border border-cyan-400/55 bg-cyan-500/15 px-1 py-px text-[8px] font-bold tracking-wide text-cyan-200",
+        });
+      }
+    }
+  }
 
   return (
     <group
@@ -743,6 +1395,36 @@ export function RagNode3D({
       onPointerOut={handlePointerOut}
     >
       {renderShape()}
+
+      {/* Pluggable module input/output port nubs for Modular RAG nodes */}
+      {showInputPort && (
+        <mesh position={[-portOffsetX, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.085, 0.085, 0.14, 14]} />
+          <meshStandardMaterial
+            color={isModularDisabled ? "#334155" : accentColor}
+            emissive={isModularDisabled ? "#334155" : accentColor}
+            emissiveIntensity={isModularDisabled ? 0.08 : Math.max(0.28, emissiveIntensity * 0.78)}
+            metalness={0.5}
+            roughness={0.28}
+            transparent={isDimmed || isModularDisabled}
+            opacity={isModularDisabled ? 0.5 : bodyOpacity}
+          />
+        </mesh>
+      )}
+      {showOutputPort && (
+        <mesh position={[portOffsetX, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.085, 0.085, 0.14, 14]} />
+          <meshStandardMaterial
+            color={isModularDisabled ? "#334155" : accentColor}
+            emissive={isModularDisabled ? "#334155" : accentColor}
+            emissiveIntensity={isModularDisabled ? 0.08 : Math.max(0.28, emissiveIntensity * 0.78)}
+            metalness={0.5}
+            roughness={0.28}
+            transparent={isDimmed || isModularDisabled}
+            opacity={isModularDisabled ? 0.5 : bodyOpacity}
+          />
+        </mesh>
+      )}
 
       {/* Selection, demo & hover floor indicator ring */}
       {isHighlighted && (
@@ -774,7 +1456,7 @@ export function RagNode3D({
 
       {/* Offline-safe HTML label (no external CDN font downloads, fixed crisp screen size) */}
       <Html
-        position={[0, labelY, 0]}
+        position={[0, effectiveLabelY, 0]}
         center
         zIndexRange={[10, 0]}
       >
@@ -798,7 +1480,9 @@ export function RagNode3D({
           }}
           aria-pressed={isSelected}
           aria-label={`Select 3D component ${node.label}`}
-          className={`pointer-events-auto select-none whitespace-nowrap rounded-md border px-2 py-0.5 text-center shadow-lg backdrop-blur-sm transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
+          className={`pointer-events-auto select-none whitespace-nowrap rounded-md border text-center shadow-lg backdrop-blur-sm transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
+            isCompactLabel ? "px-1.5 py-0.5" : "px-2 py-0.5"
+          } ${
             isSelected
               ? "border-cyan-400 bg-slate-900/95 text-cyan-100"
               : isDemoActive
@@ -810,36 +1494,75 @@ export function RagNode3D({
               : "border-slate-700/80 bg-slate-950/88 text-slate-100"
           }`}
         >
-          <div className="flex items-center justify-center gap-1 text-[10px] font-semibold leading-tight">
+          <div
+            className={`flex items-center justify-center gap-1 font-semibold leading-tight ${
+              isCompactLabel ? "text-[9px]" : "text-[10px]"
+            }`}
+          >
             <span
               className="h-1.5 w-1.5 rounded-full shrink-0"
               style={{ backgroundColor: accentColor }}
             />
             <span>{node.label}</span>
-            {node.lane === "shared" && (
-              <span className="rounded border border-purple-400/60 bg-purple-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-purple-200">
-                SHARED
-              </span>
-            )}
-            {executionSource === "demo" && isDemoActive ? (
-              <span className="rounded bg-purple-400 px-1 py-px text-[8.5px] font-bold text-slate-950">
-                DEMO
-              </span>
-            ) : executionSource === "real" && isRunning ? (
-              <span className="rounded bg-cyan-400 px-1 py-px text-[8.5px] font-bold text-slate-950">
-                RUN
-              </span>
-            ) : (
-              executionSource === "real" &&
-              node.status &&
-              STATUS_LABELS[node.status] && (
+            {isModularNode ? (
+              modularBadges.map((badge, idx) => (
                 <span
-                  className="rounded px-1 py-px text-[8.5px] font-bold text-slate-950"
-                  style={{ backgroundColor: statusColor ?? "#10b981" }}
+                  key={`${badge.text}-${idx}`}
+                  className={badge.className}
+                  style={badge.style}
                 >
-                  {STATUS_LABELS[node.status]}
+                  {badge.text}
                 </span>
-              )
+              ))
+            ) : (
+              <>
+                {isSharedBiEncoder && (
+                  <span className="rounded border border-purple-400/60 bg-purple-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-purple-200">
+                    SHARED
+                  </span>
+                )}
+                {isPassthrough && (
+                  <span className="rounded border border-slate-500/60 bg-slate-800/90 px-1 py-px text-[8px] font-bold tracking-wide text-slate-300">
+                    PASS-THRU
+                  </span>
+                )}
+                {isReranker && (
+                  <span
+                    className={`rounded border px-1 py-px text-[8px] font-bold tracking-wide ${
+                      isRerankerEnabled
+                        ? "border-pink-400/60 bg-pink-500/20 text-pink-200"
+                        : "border-slate-500/60 bg-slate-800/90 text-slate-300"
+                    }`}
+                  >
+                    {isRerankerEnabled ? "EXP" : "OFF"}
+                  </span>
+                )}
+                {executionSource === "demo" && isDemoActive ? (
+                  <span className="rounded bg-purple-400 px-1 py-px text-[8.5px] font-bold text-slate-950">
+                    DEMO
+                  </span>
+                ) : !isPassthrough &&
+                  !isDisabledOptional &&
+                  executionSource === "real" &&
+                  isRunning ? (
+                  <span className="rounded bg-cyan-400 px-1 py-px text-[8.5px] font-bold text-slate-950">
+                    RUN
+                  </span>
+                ) : (
+                  !isPassthrough &&
+                  !isDisabledOptional &&
+                  executionSource === "real" &&
+                  node.status &&
+                  STATUS_LABELS[node.status] && (
+                    <span
+                      className="rounded px-1 py-px text-[8.5px] font-bold text-slate-950"
+                      style={{ backgroundColor: statusColor ?? "#10b981" }}
+                    >
+                      {STATUS_LABELS[node.status]}
+                    </span>
+                  )
+                )}
+              </>
             )}
           </div>
           {node.sublabel && (

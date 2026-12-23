@@ -4,7 +4,13 @@ export type RendererMode = "2d" | "3d";
 
 export type ExecutionSource = "static" | "demo" | "real";
 
-export type LaneId = "indexing" | "query" | "shared";
+export type LaneId =
+  | "indexing"
+  | "query"
+  | "shared"
+  | "keyword"
+  | "semantic"
+  | "optional";
 
 export type EdgeSemanticRole =
   | "ingest"
@@ -15,7 +21,13 @@ export type EdgeSemanticRole =
   | "search"
   | "augment"
   | "generate"
-  | "output";
+  | "output"
+  | "passthrough"
+  | "keyword-search"
+  | "semantic-search"
+  | "fuse"
+  | "rerank"
+  | "bypass-rerank";
 
 export type NodeCategory =
   | "source"
@@ -73,6 +85,7 @@ export interface ArchitectureEdge {
   kind?: EdgeKind;
   active?: boolean;
   highlighted?: boolean;
+  metadata?: Record<string, unknown>;
 }
 
 export interface ArchitectureMetadata {
@@ -107,6 +120,27 @@ export interface CameraPreset {
   target: Vec3;
 }
 
+export interface AdvancedPlanConfig {
+  candidateK?: number;
+  denseWeight?: number;
+  useReranker?: boolean;
+  rerankerModel?: string;
+  contextMode?: string;
+  topK?: number;
+}
+
+export interface RankComparisonPreviewRow {
+  chunkId: string;
+  docId: string;
+  section: string | null;
+  candidateRank: number | null;
+  finalRank: number | null;
+  rankDelta: number | null;
+  candidateScore: number | null;
+  finalScore: number | null;
+  status: "promoted" | "demoted" | "unchanged" | "dropped" | "new";
+}
+
 /** Real execution metrics derived strictly from PlaygroundResponse (never fabricated). */
 export interface ExecutionMetricsSnapshot {
   retrievalLatencyMs: number;
@@ -128,6 +162,27 @@ export interface ExecutionMetricsSnapshot {
   providerUsed?: string;
   modelUsed?: string;
   retrieverMode?: string;
+  /** Advanced RAG real & honestly-unavailable metrics (null means unavailable from backend). */
+  candidatePoolCount?: number | null;
+  rerankedCount?: number | null;
+  keywordCandidatesCount?: number | null;
+  semanticCandidatesCount?: number | null;
+  rerankerLatencyMs?: number | null;
+  corpusLatencyMs?: number | null;
+  queryTransformLatencyMs?: number | null;
+  generateLatencyMs?: number | null;
+  citationsCount?: number | null;
+  rankChangesSummary?: {
+    promoted: number;
+    demoted: number;
+    unchanged: number;
+    dropped: number;
+    added: number;
+  } | null;
+  beforeAfterPreview?: RankComparisonPreviewRow[] | null;
+  beforeAfterCandidateMethod?: string | null;
+  beforeAfterFinalMethod?: string | null;
+  advancedRerankerActive?: boolean | null;
 }
 
 export interface VisualizationPlan {
@@ -139,8 +194,15 @@ export interface VisualizationPlan {
   };
   nodes: ArchitectureNode[];
   edges: ArchitectureEdge[];
-  source: "playground-layout" | "sample-3d-naive" | "naive-3d";
+  source:
+    | "playground-layout"
+    | "sample-3d-naive"
+    | "naive-3d"
+    | "advanced-3d"
+    | "modular-3d";
   executionSource?: ExecutionSource;
+  advancedConfig?: AdvancedPlanConfig;
+  modularConfig?: ModularPlanConfig;
 }
 
 export interface VisualizationState {
@@ -166,6 +228,14 @@ export interface ModularPlanConfig {
   reranker?: string;
   contextBuilder?: string;
   model?: string;
+  embeddingModel?: string;
+  candidateK?: number;
+  denseWeight?: number;
+  topK?: number;
+  corpusMode?: string;
+  chunkMaxTokens?: number;
+  provider?: string;
+  compatibilityWarnings?: string[];
 }
 
 export interface WebGLSupportResult {

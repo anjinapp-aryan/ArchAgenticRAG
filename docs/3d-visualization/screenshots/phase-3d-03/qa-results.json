@@ -1,0 +1,101 @@
+{
+  "passed": 19,
+  "total": 19,
+  "results": [
+    {
+      "name": "playground_loaded",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "default_2d_pressed",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "advanced_2d_nodes_present",
+      "passed": true,
+      "detail": "cand ktop kdense vectorcosinebm25 sparseqdrant/bm25client rrfcandidate poolcross-encoderfastembedrerankcontext selectcompress / windowllm answergrounded"
+    },
+    {
+      "name": "webgl_canvas_mounted",
+      "passed": true,
+      "detail": "873x460, WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+    },
+    {
+      "name": "initial_static_badge",
+      "passed": true,
+      "detail": "static architecture"
+    },
+    {
+      "name": "all_11_advanced_nodes_mounted",
+      "passed": true,
+      "detail": "11/11 accessible HTML node labels mounted"
+    },
+    {
+      "name": "query_transform_passthrough_honest",
+      "passed": true,
+      "detail": "shows honest pass-through notice"
+    },
+    {
+      "name": "bm25_selected_inspector",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "vector_selected_inspector",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "rrf_selected_inspector",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "reranker_enabled_inspector",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "reranker_disabled_bypass",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "all_7_camera_presets_exist",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "switch_3d_to_2d_preserves_rrf_selection",
+      "passed": true,
+      "detail": "runs=0, sel_2d=['selected: client rrf'], had_rrf_before=True"
+    },
+    {
+      "name": "switch_2d_to_3d_preserves_rrf_selection",
+      "passed": true,
+      "detail": "runs=0"
+    },
+    {
+      "name": "demo_mode_labeled_simulated",
+      "passed": true,
+      "detail": "demo / simulated"
+    },
+    {
+      "name": "naive_rag_3d_regression_ok",
+      "passed": true,
+      "detail": "9-node Naive 3D mounts cleanly after Advanced 3D"
+    },
+    {
+      "name": "zero_page_errors",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "no_unexpected_console_errors",
+      "passed": true,
+      "detail": "[]"
+    }
+  ]
+}

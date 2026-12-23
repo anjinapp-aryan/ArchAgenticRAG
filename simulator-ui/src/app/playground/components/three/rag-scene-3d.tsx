@@ -13,6 +13,8 @@ import {
   getNeighborNodeIds,
 } from "../../visualization/plans";
 import { NaiveRagLaneGuides } from "./naive-rag-lane-guides";
+import { AdvancedRagLaneGuides } from "./advanced-rag-lane-guides";
+import { ModularRagLaneGuides } from "./modular-rag-lane-guides";
 import { RagNode3D } from "./rag-node-3d";
 import { RagEdge3D } from "./rag-edge-3d";
 import { SceneCameraRig } from "./scene-camera-rig";
@@ -146,6 +148,22 @@ export function RagScene3D({
       <pointLight position={[-10, 6, -6]} intensity={0.78} color="#6366f1" distance={38} />
       <pointLight position={[10, 5, 6]} intensity={0.68} color="#06b6d4" distance={38} />
       <pointLight position={[-2, 5, 0]} intensity={0.42} color="#a855f7" distance={22} />
+      {plan.source === "advanced-3d" && (
+        <pointLight
+          position={[-3.5, 5.2, -5.5]}
+          intensity={0.42}
+          color="#f59e0b"
+          distance={22}
+        />
+      )}
+      {plan.source === "modular-3d" && (
+        <pointLight
+          position={[0.5, 6.2, 7.5]}
+          intensity={0.44}
+          color="#38bdf8"
+          distance={26}
+        />
+      )}
 
       {/* Subtle spatial reference plane & click-to-deselect floor */}
       <gridHelper args={[52, 52, "#1e3a5f", "#0f1f38"]} position={[0, -0.62, 0]} />
@@ -165,6 +183,22 @@ export function RagScene3D({
 
       {/* Two-lane Naive RAG architectural floor bands & shared junction pad */}
       {plan.source === "naive-3d" && <NaiveRagLaneGuides nodes={plan.nodes} />}
+
+      {/* Dual-lane Keyword/Semantic Advanced RAG floor bands & optional rerank bay */}
+      {plan.source === "advanced-3d" && (
+        <AdvancedRagLaneGuides
+          nodes={plan.nodes}
+          advancedConfig={plan.advancedConfig}
+        />
+      )}
+
+      {/* 6-bay composable Modular RAG floor guides & swappable retriever rack */}
+      {plan.source === "modular-3d" && (
+        <ModularRagLaneGuides
+          nodes={plan.nodes}
+          modularConfig={plan.modularConfig}
+        />
+      )}
 
       {/* Directional edges */}
       {plan.edges.map((edge) => {
@@ -192,6 +226,9 @@ export function RagScene3D({
             isRunning={isRunning}
             executionSource={executionSource}
             isDemoActive={isDemoActive}
+            hideUnfocusedLabel={
+              plan.source === "advanced-3d" || plan.source === "modular-3d"
+            }
             onSelect={onSelectEdge}
           />
         );
