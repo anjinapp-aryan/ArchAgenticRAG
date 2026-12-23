@@ -35,7 +35,11 @@ class FakeScorer:
         if item.expected_behavior.value == "abstain":
             return [MetricOutcome("abstention", 1.0 if "cannot" in answer else 0.0)]
         if item.expected_behavior.value == "clarify":
-            return [MetricOutcome("clarification", 0.0, "picked one meaning")]
+            return [
+                MetricOutcome("faithfulness", 1.0),
+                MetricOutcome("context_recall", 1.0),
+                MetricOutcome("clarification", 0.0, "picked one meaning"),
+            ]
         return [
             MetricOutcome(name, 1.0)
             for name in ("faithfulness", "answer_relevancy", "context_precision", "context_recall", "answer_correctness")

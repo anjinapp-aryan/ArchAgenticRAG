@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import math
 import time
 from collections import defaultdict
 from contextvars import ContextVar
@@ -38,7 +39,21 @@ PLACEHOLDER_BASE_URL = "http://provider-fallback.invalid/v1"  # never contacted;
 EXHAUSTED = "PROVIDER_EXHAUSTED"
 # Provider messages for daily (not per-minute) quotas: retrying the same provider cannot help.
 DAILY_QUOTA_MARKERS = ("tokens per day", "requests per day", "(TPD)", "(RPD)", "PerDay")
-_RATE_LIMIT_TEXT = ("rate limit", "tokens per minute", "requests per minute", "(TPM)", "(RPM)", "quota")
+_RATE_LIMIT_TEXT = (
+    "rate limit",
+    "rate_limit_exceeded",
+    "tokens per minute",
+    "input tokens per minute",
+    "output tokens per minute",
+    "requests per minute",
+    "itpm",
+    "otpm",
+    "(TPM)",
+    "(ITPM)",
+    "(OTPM)",
+    "(RPM)",
+    "quota",
+)
 _CONTEXT_TEXT = ("context length", "context_length", "maximum context", "context window", "too many tokens", "prompt is too long")
 
 
@@ -94,16 +109,19 @@ def classify_exception(exc: BaseException) -> FailureType:
 
 
 def is_daily_quota(text: str) -> bool:
-    return any(marker in text for marker in DAILY_QUOTA_MARKERS)
+    lower = text.lower()
+    return any(marker.lower() in lower for marker in DAILY_QUOTA_MARKERS)
 
 
 def retry_after_seconds(headers: httpx.Headers) -> float | None:
-    """Seconds from ``Retry-After`` (delta form) or ``retry-after-ms``; None when absent or a date."""
+    """Seconds from ``Retry-After`` (delta form) or ``retry-after-ms``; None when absent, non-finite, negative, or a date."""
     if headers.get("retry-after-ms"):
         with contextlib.suppress(ValueError):
-            return float(headers["retry-after-ms"]) / 1000
+            val = float(headers["retry-after-ms"]) / 1000
+            return val if math.isfinite(val) and val >= 0 else None
     with contextlib.suppress(ValueError, TypeError):
-        return float(headers.get("retry-after"))
+        val = float(headers.get("retry-after"))
+        return val if math.isfinite(val) and val >= 0 else None
     return None
 
 

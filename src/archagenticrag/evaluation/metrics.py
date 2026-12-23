@@ -7,8 +7,8 @@ exceptions into recorded errors instead of silently dropping them.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from collections.abc import Callable
 from typing import Any
 
 from archagenticrag.evaluation.config import JudgeConfig, MetricName
@@ -62,6 +62,14 @@ CLARIFICATION_PROMPT = (
 )
 
 
+def applicable_metrics(item: GoldenItem, metric_names: Sequence[str]) -> list[str]:
+    """Authoritative list of metrics applicable to ``item`` intersected with ``metric_names``."""
+    allowed = set(APPLICABLE[item.expected_behavior])
+    if not item.evidence:  # e.g. a no-referent ambiguous question: nothing to recall
+        allowed -= {"context_precision", "context_recall"}
+    return [m for m in metric_names if m in allowed]
+
+
 @dataclass
 class MetricOutcome:
     name: str
@@ -82,7 +90,18 @@ class RagasScorer:
         self._llm = llm  # DiscreteMetric takes the llm per call
 
     @classmethod
-    def from_judge_config(cls, metric_names: list[MetricName], judge: JudgeConfig) -> RagasScorer:
+    def from_judge_config(
+        cls,
+        metric_names: list[MetricName],
+        judge: JudgeConfig,
+        *,
+        instructor_max_retries: int = 0,
+        client_max_retries: int | None = None,
+        budget: Any = None,
+        pacing: Any = None,
+        judge_inner_transport: Any = None,
+        embedding_inner_transport: Any = None,
+    ) -> RagasScorer:
         from ragas.embeddings import OpenAIEmbeddings
         from ragas.llms import llm_factory
         from ragas.metrics import DiscreteMetric
@@ -95,15 +114,70 @@ class RagasScorer:
         )
 
         from archagenticrag.evaluation.providers import async_client
+        from archagenticrag.evaluation.quota import MeteredTransport
+        from archagenticrag.providers import _fallback, resolve
 
-        llm_kwargs = {} if judge.llm.temperature is None else {"temperature": judge.llm.temperature}
-        client = async_client(judge.llm.provider, model=judge.llm.model, strategy=judge.provider_strategy, role="judge")
+        llm_kwargs: dict[str, Any] = {} if judge.llm.temperature is None else {"temperature": judge.llm.temperature}
+        # Pass max_retries explicitly to llm_factory so Instructor does not silently default to 3 (4 attempts).
+        llm_kwargs["max_retries"] = instructor_max_retries
+
+        effective_retries = client_max_retries
+        judge_transport = None
+        judge_inner = judge_inner_transport
+        embed_transport = None
+        if budget is not None:
+            if _fallback(judge.provider_strategy) is not None:
+                raise ValueError(
+                    "controlled metered judging (budget) supports single-provider mode only; "
+                    "disable judge.provider_strategy fallback mode"
+                )
+            if effective_retries is None:
+                effective_retries = 0
+            _, judge_key = resolve(judge.llm.provider)
+            _, embed_key = resolve(judge.embedding.provider)
+            effective_pacing = pacing if pacing is not None else getattr(budget, "pacing", None)
+            judge_transport = MeteredTransport(
+                bucket=budget.bucket("judge", judge.llm.provider),
+                budget=budget,
+                role="judge",
+                provider=judge.llm.provider,
+                model=judge.llm.model,
+                api_key=judge_key,
+                inner=judge_inner_transport,
+                pacing=effective_pacing,
+            )
+            embed_transport = MeteredTransport(
+                bucket=budget.bucket("judge_embedding", judge.embedding.provider),
+                budget=budget,
+                role="judge_embedding",
+                provider=judge.embedding.provider,
+                model=judge.embedding.model,
+                api_key=embed_key,
+                inner=embedding_inner_transport,
+            )
+
+        client = async_client(
+            judge.llm.provider,
+            model=judge.llm.model,
+            strategy=judge.provider_strategy,
+            role="judge",
+            inner_transport=judge_inner,
+            max_retries=effective_retries,
+            transport=judge_transport,
+        )
         llm = llm_factory(judge.llm.model, provider="openai", client=client, **llm_kwargs)
+        embed_client = async_client(
+            judge.embedding.provider,
+            model=judge.embedding.model,
+            role="judge_embedding",
+            max_retries=effective_retries,
+            transport=embed_transport,
+        )
         builders = {
             "faithfulness": lambda: Faithfulness(llm=llm),
             "answer_relevancy": lambda: AnswerRelevancy(
                 llm=llm,
-                embeddings=OpenAIEmbeddings(client=async_client(judge.embedding.provider), model=judge.embedding.model),
+                embeddings=OpenAIEmbeddings(client=embed_client, model=judge.embedding.model),
             ),
             "context_precision": lambda: ContextPrecisionWithReference(llm=llm),
             "context_recall": lambda: ContextRecall(llm=llm),
@@ -125,10 +199,7 @@ class RagasScorer:
         return cls(metric_names, {name: builders[name]() for name in metric_names}, llm)
 
     def applicable(self, item: GoldenItem) -> list[str]:
-        allowed = set(APPLICABLE[item.expected_behavior])
-        if not item.evidence:  # e.g. a no-referent ambiguous question: nothing to recall
-            allowed -= {"context_precision", "context_recall"}
-        return [m for m in self.metric_names if m in allowed]
+        return applicable_metrics(item, self.metric_names)
 
     async def score(
         self,
