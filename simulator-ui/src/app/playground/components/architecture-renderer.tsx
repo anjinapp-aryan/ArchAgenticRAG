@@ -1,24 +1,28 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Box, Layers, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
 import type { StrategyId, StrategyMeta, TraceEvent } from "../types";
 import type {
   CameraPreset,
+  ExecutionSource,
   ModularPlanConfig,
   RendererMode,
 } from "../visualization/types";
 import {
   buildVisualizationPlan,
   getActiveNodeIdsForStep,
+  NAIVE_RAG_DEMO_STEPS,
   resolveSelectedEdgeId,
   resolveSelectedNodeId,
 } from "../visualization/plans";
 import { ArchitectureDiagram } from "./architecture-diagram";
 import { Scene3DErrorBoundary } from "./three/scene-3d-error-boundary";
+
+const DEMO_STEP_INTERVAL_MS = 2200;
 
 const Scene3DViewport = dynamic(
   () => import("./three/scene-3d-viewport").then((mod) => mod.Scene3DViewport),
@@ -52,6 +56,8 @@ export function ArchitectureRenderer({
   modularConfig,
 }: ArchitectureRendererProps) {
   const rendererMode = useVisualizationStore((s) => s.rendererMode);
+  const executionSource = useVisualizationStore((s) => s.executionSource);
+  const demoStepIndex = useVisualizationStore((s) => s.demoStepIndex);
   const selected = useVisualizationStore((s) => s.selected);
   const hoveredNodeId = useVisualizationStore((s) => s.hoveredNodeId);
   const playback = useVisualizationStore((s) => s.playback);
@@ -62,11 +68,70 @@ export function ArchitectureRenderer({
   );
 
   const setRendererMode = useVisualizationStore((s) => s.setRendererMode);
+  const setExecutionSource = useVisualizationStore((s) => s.setExecutionSource);
+  const setDemoStepIndex = useVisualizationStore((s) => s.setDemoStepIndex);
   const setSelected = useVisualizationStore((s) => s.setSelected);
   const setHoveredNodeId = useVisualizationStore((s) => s.setHoveredNodeId);
+  const clearHoveredNodeId = useVisualizationStore((s) => s.clearHoveredNodeId);
   const setCameraState = useVisualizationStore((s) => s.setCameraState);
   const setWebglError = useVisualizationStore((s) => s.setWebglError);
   const resetSelection = useVisualizationStore((s) => s.resetSelection);
+
+  const [isDemoPlaying, setIsDemoPlaying] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  const hasRealRun = trace.length > 0 || metrics !== null || isRunning;
+
+  // Respect prefers-reduced-motion: never auto-advance demo playback when reduced motion is requested.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setPrefersReducedMotion(mq.matches);
+    const handleChange = (event: MediaQueryListEvent) => {
+      setPrefersReducedMotion(event.matches);
+      if (event.matches) {
+        setIsDemoPlaying(false);
+      }
+    };
+    mq.addEventListener("change", handleChange);
+    return () => mq.removeEventListener("change", handleChange);
+  }, []);
+
+  // Stop local demo playback whenever leaving demo mode or switching off Naive RAG.
+  useEffect(() => {
+    if (executionSource !== "demo" || strategy !== "naive") {
+      setIsDemoPlaying(false);
+    }
+  }, [executionSource, strategy]);
+
+  // Deterministic demo stepping strictly in demo mode for Naive RAG (no fake traces or metrics).
+  useEffect(() => {
+    if (
+      executionSource !== "demo" ||
+      strategy !== "naive" ||
+      rendererMode !== "3d" ||
+      !isDemoPlaying ||
+      prefersReducedMotion
+    ) {
+      return;
+    }
+    const total = NAIVE_RAG_DEMO_STEPS.length;
+    const timer = window.setInterval(() => {
+      const prev = useVisualizationStore.getState().demoStepIndex;
+      const base = prev >= 0 && prev < total ? prev : 0;
+      setDemoStepIndex((base + 1) % total);
+    }, DEMO_STEP_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [
+    executionSource,
+    strategy,
+    rendererMode,
+    isDemoPlaying,
+    prefersReducedMotion,
+    setDemoStepIndex,
+  ]);
 
   // Clear transient hover state when leaving the single-mode architecture view.
   useEffect(() => {
@@ -82,13 +147,39 @@ export function ArchitectureRenderer({
     () =>
       buildVisualizationPlan(strategy, {
         rendererMode,
+        executionSource,
         meta: strategyMeta,
         trace,
         modularConfig,
         activeStepIndex,
       }),
-    [strategy, rendererMode, strategyMeta, trace, modularConfig, activeStepIndex]
+    [
+      strategy,
+      rendererMode,
+      executionSource,
+      strategyMeta,
+      trace,
+      modularConfig,
+      activeStepIndex,
+    ]
   );
+
+  const effectiveDemoStepIndex = useMemo(() => {
+    if (executionSource !== "demo" || strategy !== "naive") return -1;
+    const total = NAIVE_RAG_DEMO_STEPS.length;
+    if (demoStepIndex >= 0 && demoStepIndex < total) return demoStepIndex;
+    return 0;
+  }, [executionSource, strategy, demoStepIndex]);
+
+  const demoActiveNodeIds = useMemo(() => {
+    if (effectiveDemoStepIndex < 0) return [];
+    return NAIVE_RAG_DEMO_STEPS[effectiveDemoStepIndex].activeNodeIds;
+  }, [effectiveDemoStepIndex]);
+
+  const demoActiveEdgeIds = useMemo(() => {
+    if (effectiveDemoStepIndex < 0) return [];
+    return NAIVE_RAG_DEMO_STEPS[effectiveDemoStepIndex].activeEdgeIds;
+  }, [effectiveDemoStepIndex]);
 
   const resolvedSelectedNodeId = useMemo(
     () =>
@@ -139,6 +230,41 @@ export function ArchitectureRenderer({
     setRendererMode(nextMode);
   };
 
+  const handleSetExecutionSource = useCallback(
+    (nextSource: ExecutionSource) => {
+      if (nextSource === "real" && !hasRealRun) return;
+      if (nextSource === "demo" && strategy !== "naive") return;
+      setExecutionSource(nextSource);
+      if (nextSource === "demo") {
+        setIsDemoPlaying(!prefersReducedMotion);
+      } else {
+        setIsDemoPlaying(false);
+      }
+    },
+    [hasRealRun, strategy, setExecutionSource, prefersReducedMotion]
+  );
+
+  const handleStepDemo = useCallback(
+    (delta: number) => {
+      if (executionSource !== "demo" || strategy !== "naive") return;
+      const total = NAIVE_RAG_DEMO_STEPS.length;
+      const current =
+        demoStepIndex >= 0 && demoStepIndex < total ? demoStepIndex : 0;
+      const next = (((current + delta) % total) + total) % total;
+      setDemoStepIndex(next);
+    },
+    [executionSource, strategy, demoStepIndex, setDemoStepIndex]
+  );
+
+  const handleToggleDemoPlay = useCallback(() => {
+    if (executionSource !== "demo" || strategy !== "naive") return;
+    if (prefersReducedMotion) {
+      setIsDemoPlaying(false);
+      return;
+    }
+    setIsDemoPlaying((prev) => !prev);
+  }, [executionSource, strategy, prefersReducedMotion]);
+
   const handleSelectNode = useCallback(
     (nodeId: string) => {
       setSelected({ type: "node", id: nodeId });
@@ -158,6 +284,13 @@ export function ArchitectureRenderer({
       setHoveredNodeId(nodeId);
     },
     [setHoveredNodeId]
+  );
+
+  const handleHoverEnd = useCallback(
+    (nodeId: string) => {
+      clearHoveredNodeId(nodeId);
+    },
+    [clearHoveredNodeId]
   );
 
   const handleCameraChange = useCallback(
@@ -325,9 +458,19 @@ export function ArchitectureRenderer({
             playback={playback}
             metrics={metrics}
             savedCameraPreset={savedCameraPreset}
+            executionSource={executionSource}
+            hasRealRun={hasRealRun}
+            demoStepIndex={effectiveDemoStepIndex}
+            isDemoPlaying={isDemoPlaying}
+            demoActiveNodeIds={demoActiveNodeIds}
+            demoActiveEdgeIds={demoActiveEdgeIds}
+            onSetExecutionSource={handleSetExecutionSource}
+            onStepDemo={handleStepDemo}
+            onToggleDemoPlay={handleToggleDemoPlay}
             onSelectNode={handleSelectNode}
             onSelectEdge={handleSelectEdge}
             onHoverNode={handleHoverNode}
+            onHoverEnd={handleHoverEnd}
             onDeselect={resetSelection}
             onCameraChange={handleCameraChange}
             onFallbackTo2D={handleFallbackTo2D}

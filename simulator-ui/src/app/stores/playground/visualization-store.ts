@@ -4,6 +4,7 @@ import type {
   CameraPreset,
   ExecutionEvent,
   ExecutionMetricsSnapshot,
+  ExecutionSource,
   PlaybackState,
   RendererMode,
   SelectedComponent,
@@ -19,9 +20,12 @@ const INITIAL_PLAYBACK: PlaybackState = {
 
 interface VisualizationActions {
   setRendererMode: (mode: RendererMode) => void;
+  setExecutionSource: (source: ExecutionSource) => void;
+  setDemoStepIndex: (stepIndex: number) => void;
   setArchitectureId: (architectureId: StrategyId) => void;
   setSelected: (selected: SelectedComponent | null) => void;
   setHoveredNodeId: (nodeId: string | null) => void;
+  clearHoveredNodeId: (nodeId: string) => void;
   setPlayback: (patch: Partial<PlaybackState>) => void;
   syncExecution: (payload: {
     architectureId: StrategyId;
@@ -40,6 +44,8 @@ export type VisualizationStore = VisualizationState & VisualizationActions;
 
 export const useVisualizationStore = create<VisualizationStore>((set) => ({
   rendererMode: "2d",
+  executionSource: "static",
+  demoStepIndex: -1,
   architectureId: "naive",
   executionId: null,
   isRunning: false,
@@ -57,20 +63,44 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
       webglError: rendererMode === "3d" ? null : state.webglError,
     })),
 
+  setExecutionSource: (executionSource) =>
+    set((state) => ({
+      executionSource,
+      demoStepIndex:
+        executionSource === "demo"
+          ? state.demoStepIndex >= 0
+            ? state.demoStepIndex
+            : 0
+          : -1,
+    })),
+
+  setDemoStepIndex: (demoStepIndex) => set({ demoStepIndex }),
+
   setArchitectureId: (architectureId) =>
-    set((state) =>
-      state.architectureId === architectureId
-        ? state
-        : {
-            architectureId,
-            selected: null,
-            hoveredNodeId: null,
-          }
-    ),
+    set((state) => {
+      if (state.architectureId === architectureId) return state;
+      const keepDemo = state.executionSource === "demo" && architectureId === "naive";
+      return {
+        architectureId,
+        selected: null,
+        hoveredNodeId: null,
+        executionSource: keepDemo
+          ? "demo"
+          : state.executionSource === "demo"
+          ? "static"
+          : state.executionSource,
+        demoStepIndex: keepDemo ? 0 : -1,
+      };
+    }),
 
   setSelected: (selected) => set({ selected }),
 
   setHoveredNodeId: (hoveredNodeId) => set({ hoveredNodeId }),
+
+  clearHoveredNodeId: (nodeId) =>
+    set((state) =>
+      state.hoveredNodeId === nodeId ? { hoveredNodeId: null } : state
+    ),
 
   setPlayback: (patch) =>
     set((state) => ({
@@ -80,25 +110,54 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
   syncExecution: ({ architectureId, executionId, isRunning, events, metrics }) =>
     set((state) => {
       const sameMetrics =
+        (state.metrics?.retrievalLatencyMs ?? null) === (metrics?.retrievalLatencyMs ?? null) &&
         (state.metrics?.totalLatencyMs ?? null) === (metrics?.totalLatencyMs ?? null) &&
+        (state.metrics?.contextChars ?? null) === (metrics?.contextChars ?? null) &&
+        (state.metrics?.contextTokensApprox ?? null) === (metrics?.contextTokensApprox ?? null) &&
         (state.metrics?.chunksCount ?? null) === (metrics?.chunksCount ?? null) &&
         (state.metrics?.recallAtK ?? null) === (metrics?.recallAtK ?? null) &&
         (state.metrics?.mrr ?? null) === (metrics?.mrr ?? null) &&
         (state.metrics?.ndcgAtK ?? null) === (metrics?.ndcgAtK ?? null) &&
+        (state.metrics?.k ?? null) === (metrics?.k ?? null) &&
+        (state.metrics?.metricsAvailable ?? null) === (metrics?.metricsAvailable ?? null) &&
         (state.metrics?.totalTokens ?? null) === (metrics?.totalTokens ?? null) &&
         (state.metrics?.estimatedCostUsd ?? null) === (metrics?.estimatedCostUsd ?? null) &&
         (state.metrics?.llmCalls ?? null) === (metrics?.llmCalls ?? null);
+      const sameEvents =
+        state.events.length === events.length &&
+        state.events.every((prev, i) => {
+          const next = events[i];
+          return (
+            prev.step === next.step &&
+            prev.node === next.node &&
+            prev.iteration === next.iteration &&
+            prev.status === next.status &&
+            prev.decision === next.decision &&
+            prev.detail === next.detail &&
+            prev.latency_ms === next.latency_ms
+          );
+        });
+      const isNewRun = state.executionId !== executionId;
+      const nextExecutionSource: ExecutionSource = isRunning
+        ? "real"
+        : isNewRun
+        ? events.length > 0 || metrics !== null
+          ? "real"
+          : state.executionSource === "demo" && architectureId === "naive"
+          ? "demo"
+          : "static"
+        : state.executionSource;
       const sameRun =
         state.executionId === executionId &&
         state.isRunning === isRunning &&
         state.architectureId === architectureId &&
-        state.events.length === events.length &&
+        state.executionSource === nextExecutionSource &&
+        sameEvents &&
         sameMetrics;
       if (sameRun) {
         return state;
       }
 
-      const isNewRun = state.executionId !== executionId;
       const nextPlayback: PlaybackState = isRunning
         ? { status: "playing", stepIndex: -1, totalSteps: events.length, speed: state.playback.speed }
         : isNewRun
@@ -112,6 +171,8 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
 
       return {
         architectureId,
+        executionSource: nextExecutionSource,
+        demoStepIndex: nextExecutionSource === "real" ? -1 : state.demoStepIndex,
         executionId,
         isRunning,
         events,

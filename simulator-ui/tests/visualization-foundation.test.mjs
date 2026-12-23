@@ -2,14 +2,38 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import {
+import { registerHooks } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// Allow Node 24 native TS stripping to resolve extensionless relative imports used by Next.js bundler.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      (specifier.startsWith("./") || specifier.startsWith("../")) &&
+      !path.extname(specifier) &&
+      context.parentURL?.endsWith(".ts")
+    ) {
+      const candidate = path.resolve(
+        path.dirname(fileURLToPath(context.parentURL)),
+        `${specifier}.ts`
+      );
+      if (fs.existsSync(candidate)) {
+        return { url: pathToFileURL(candidate).href, shortCircuit: true };
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const {
   ARCHITECTURE_LAYOUTS_2D,
   CATEGORY_COLORS,
   NAIVE_2D_TO_3D_EDGE_MAP,
   NAIVE_2D_TO_3D_NODE_MAP,
   NAIVE_3D_TO_2D_EDGE_MAP,
   NAIVE_3D_TO_2D_NODE_MAP,
+  NAIVE_RAG_CAMERA_PRESETS,
+  NAIVE_RAG_DEMO_STEPS,
   buildExecutionId,
   buildVisualizationPlan,
   clearWebGLSupportCache,
@@ -26,7 +50,7 @@ import {
   resolveSelectedEdgeId,
   resolveSelectedNodeId,
   toMetricsSnapshot,
-} from "../src/app/playground/visualization/plans.ts";
+} = await import("../src/app/playground/visualization/plans.ts");
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -64,34 +88,93 @@ test("all 5 architectures build valid 2D and 3D VisualizationPlans from shared t
   }
 });
 
-test("naive 3D sample topology exposes the exact 7-stage pipeline", () => {
+test("naive 3D topology exposes two-lane 9-node / 9-edge DAG with ONE shared Embedding Model", () => {
   const plan = buildVisualizationPlan("naive", { rendererMode: "3d" });
-  assert.equal(plan.source, "sample-3d-naive");
-  assert.equal(plan.metadata.isSample3dTopology, true);
+  assert.equal(plan.source, "naive-3d");
+  assert.equal(plan.metadata.isSample3dTopology, false);
+  assert.equal(plan.executionSource, "static");
+  assert.equal(plan.nodes.length, 9);
+  assert.equal(plan.edges.length, 9);
+
   assert.deepEqual(
     plan.nodes.map((n) => n.label),
     [
-      "Documents",
-      "Chunking",
-      "Embedding",
+      "Document Loader",
+      "Document Chunking",
       "Vector Database",
-      "Retriever",
+      "Embedding Model",
+      "User Query",
+      "Similarity Search",
+      "Context Assembly",
       "LLM",
-      "Answer",
+      "Generated Answer",
     ]
   );
-  assert.equal(plan.edges.length, 6);
+
+  // Exactly ONE shared Embedding Model node with dual responsibilities
+  const embeddingNodes = plan.nodes.filter((n) => n.category === "embedding");
+  assert.equal(embeddingNodes.length, 1);
+  const shared = embeddingNodes[0];
+  assert.equal(shared.id, "embedding_model");
+  assert.equal(shared.lane, "shared");
+  assert.ok(Array.isArray(shared.responsibilities) && shared.responsibilities.length >= 2);
+  assert.ok(shared.responsibilities.some((r) => /document/i.test(r)));
+  assert.ok(shared.responsibilities.some((r) => /query/i.test(r)));
+
+  // Converging edges: chunking + user_query -> embedding_model -> vector_db + retriever
+  const incomingToEmbed = plan.edges
+    .filter((e) => e.target === "embedding_model")
+    .map((e) => e.source)
+    .sort();
+  const outgoingFromEmbed = plan.edges
+    .filter((e) => e.source === "embedding_model")
+    .map((e) => e.target)
+    .sort();
+  assert.deepEqual(incomingToEmbed, ["chunking", "user_query"]);
+  assert.deepEqual(outgoingFromEmbed, ["retriever", "vector_db"]);
+
+  // Vector Database is a storage dependency read by Similarity Search, NOT after query embedding sequentially
+  const incomingToRetriever = plan.edges
+    .filter((e) => e.target === "retriever")
+    .map((e) => e.source)
+    .sort();
+  assert.deepEqual(incomingToRetriever, ["embedding_model", "vector_db"]);
+
+  // Static mode must NOT assign fake execution statuses even if caller passes a trace
+  const staticPlan = buildVisualizationPlan("naive", {
+    rendererMode: "3d",
+    executionSource: "static",
+    trace: [
+      { step: "corpus", node: "load", iteration: 0, status: "completed", decision: null, detail: "ok", latency_ms: 10, metadata: {} },
+    ],
+  });
+  assert.ok(staticPlan.nodes.every((n) => n.status === undefined));
+
+  // Demo steps and camera presets reference only valid node and edge IDs
+  const nodeIds = new Set(plan.nodes.map((n) => n.id));
+  const edgeIds = new Set(plan.edges.map((e) => e.id));
+  assert.equal(NAIVE_RAG_DEMO_STEPS.length, 9);
+  for (const step of NAIVE_RAG_DEMO_STEPS) {
+    for (const id of step.activeNodeIds) assert.ok(nodeIds.has(id), `Unknown demo node ${id}`);
+    for (const id of step.activeEdgeIds) assert.ok(edgeIds.has(id), `Unknown demo edge ${id}`);
+  }
+  for (const preset of Object.values(NAIVE_RAG_CAMERA_PRESETS)) {
+    assert.ok(preset.position.every((n) => Number.isFinite(n)));
+    assert.ok(preset.target.every((n) => Number.isFinite(n)));
+  }
 });
 
 test("bidirectional node selection mapping preserves selection across 2D and 3D", () => {
   const naive2d = buildVisualizationPlan("naive", { rendererMode: "2d" });
   const naive3d = buildVisualizationPlan("naive", { rendererMode: "3d" });
 
-  // 2D -> 3D
+  // 2D -> 3D covers all 4 2D nodes
+  assert.equal(Object.keys(NAIVE_2D_TO_3D_NODE_MAP).length, naive2d.nodes.length);
   for (const [id2d, id3d] of Object.entries(NAIVE_2D_TO_3D_NODE_MAP)) {
     assert.equal(resolveSelectedNodeId(naive3d, id2d), id3d);
   }
-  // 3D -> 2D
+  // 3D -> 2D covers all 9 3D nodes (zero silent drops)
+  assert.equal(Object.keys(NAIVE_3D_TO_2D_NODE_MAP).length, naive3d.nodes.length);
   for (const [id3d, id2d] of Object.entries(NAIVE_3D_TO_2D_NODE_MAP)) {
     assert.equal(resolveSelectedNodeId(naive2d, id3d), id2d);
   }
@@ -109,9 +192,11 @@ test("bidirectional edge selection mapping preserves edge selection across 2D an
   const naive2d = buildVisualizationPlan("naive", { rendererMode: "2d" });
   const naive3d = buildVisualizationPlan("naive", { rendererMode: "3d" });
 
+  assert.equal(Object.keys(NAIVE_2D_TO_3D_EDGE_MAP).length, naive2d.edges.length);
   for (const [e2d, e3d] of Object.entries(NAIVE_2D_TO_3D_EDGE_MAP)) {
     assert.equal(resolveSelectedEdgeId(naive3d, e2d), e3d);
   }
+  assert.equal(Object.keys(NAIVE_3D_TO_2D_EDGE_MAP).length, naive3d.edges.length);
   for (const [e3d, e2d] of Object.entries(NAIVE_3D_TO_2D_EDGE_MAP)) {
     assert.equal(resolveSelectedEdgeId(naive2d, e3d), e2d);
   }
@@ -148,9 +233,11 @@ test("deriveNodeStatuses and getActiveNodeIdsForStep stay synchronized across 2D
   assert.equal(partialStatuses.llm, undefined);
 
   assert.deepEqual(getActiveNodeIdsForStep(naive3d.nodes, trace, 1), [
-    "embedding",
     "vector_db",
+    "embedding_model",
+    "user_query",
     "retriever",
+    "prompt_context",
   ]);
   assert.deepEqual(getActiveNodeIdsForStep(naive3d.nodes, trace, -1), []);
 });
@@ -161,10 +248,10 @@ test("connected edge highlighting and neighbor lookups work for selected nodes",
   const neighbors = getNeighborNodeIds(plan.edges, "vector_db");
 
   assert.deepEqual(Array.from(edges).sort(), [
-    "embedding->vector_db",
+    "embedding_model->vector_db",
     "vector_db->retriever",
   ]);
-  assert.deepEqual(Array.from(neighbors).sort(), ["embedding", "retriever"]);
+  assert.deepEqual(Array.from(neighbors).sort(), ["embedding_model", "retriever"]);
   assert.equal(getConnectedEdgeIds(plan.edges, null).size, 0);
 });
 
@@ -191,7 +278,7 @@ test("3D bounds and default camera preset frame the scene with finite coordinate
   const plan = buildVisualizationPlan("naive", { rendererMode: "3d" });
   const bounds = computeBounds3d(plan.nodes);
   assert.ok(bounds.radius > 4);
-  assert.equal(bounds.center[0], 0);
+  assert.equal(bounds.center[0], 0.75);
 
   const preset = computeDefaultCameraPreset(plan.nodes);
   assert.ok(preset.position.every((n) => Number.isFinite(n)));
@@ -495,6 +582,67 @@ test("Zustand visualization store preserves state across repeated 2D <-> 3D togg
   assert.equal(useVisualizationStore.getState().webglError, "Context lost");
   useVisualizationStore.getState().setWebglError(null);
   assert.equal(useVisualizationStore.getState().webglError, null);
+
+  // 6. clearHoveredNodeId only clears if the leaving node matches active hover
+  useVisualizationStore.getState().setHoveredNodeId("vector_db");
+  useVisualizationStore.getState().clearHoveredNodeId("embedding");
+  assert.equal(useVisualizationStore.getState().hoveredNodeId, "vector_db");
+  useVisualizationStore.getState().clearHoveredNodeId("vector_db");
+  assert.equal(useVisualizationStore.getState().hoveredNodeId, null);
+
+  // 7. syncExecution propagates omitted metrics fields and same-length event status changes
+  const beforeExtraSync = notifications;
+  useVisualizationStore.getState().syncExecution({
+    architectureId: "agentic",
+    executionId: "agentic-sync1",
+    isRunning: false,
+    events,
+    metrics,
+  });
+  assert.equal(notifications, beforeExtraSync + 1);
+
+  useVisualizationStore.getState().syncExecution({
+    architectureId: "agentic",
+    executionId: "agentic-sync1",
+    isRunning: false,
+    events,
+    metrics: { ...metrics, retrievalLatencyMs: 55 },
+  });
+  assert.equal(notifications, beforeExtraSync + 2);
+  assert.equal(useVisualizationStore.getState().metrics.retrievalLatencyMs, 55);
+
+  const changedEvents = events.map((ev, idx) =>
+    idx === 1 ? { ...ev, status: "retried" } : ev
+  );
+  useVisualizationStore.getState().syncExecution({
+    architectureId: "agentic",
+    executionId: "agentic-sync1",
+    isRunning: false,
+    events: changedEvents,
+    metrics: { ...metrics, retrievalLatencyMs: 55 },
+  });
+  assert.equal(notifications, beforeExtraSync + 3);
+  assert.equal(useVisualizationStore.getState().events[1].status, "retried");
+
+  // 8. executionSource ("static" | "demo" | "real") stays synchronized across 2D <-> 3D toggles on naive
+  //    and resets demo -> static when switching away to non-naive strategies (no leaked demo state).
+  useVisualizationStore.getState().setArchitectureId("naive");
+  assert.equal(useVisualizationStore.getState().executionSource, "real");
+  useVisualizationStore.getState().setExecutionSource("demo");
+  useVisualizationStore.getState().setDemoStepIndex(4);
+  assert.equal(useVisualizationStore.getState().executionSource, "demo");
+  assert.equal(useVisualizationStore.getState().demoStepIndex, 4);
+  useVisualizationStore.getState().setRendererMode("3d");
+  useVisualizationStore.getState().setRendererMode("2d");
+  assert.equal(useVisualizationStore.getState().executionSource, "demo");
+  assert.equal(useVisualizationStore.getState().demoStepIndex, 4);
+  // Real execution events/metrics remain intact and never overwritten by demo mode
+  assert.equal(useVisualizationStore.getState().metrics.retrievalLatencyMs, 55);
+  assert.equal(useVisualizationStore.getState().events.length, 3);
+  // Switching to a non-naive strategy clears demo mode back to static
+  useVisualizationStore.getState().setArchitectureId("agentic");
+  assert.equal(useVisualizationStore.getState().executionSource, "static");
+  assert.equal(useVisualizationStore.getState().demoStepIndex, -1);
 
   unsubscribe();
 });

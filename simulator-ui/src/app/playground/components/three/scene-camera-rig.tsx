@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { Vector3 } from "three";
@@ -31,6 +31,23 @@ export function SceneCameraRig({
   const onCameraChangeRef = useRef(onCameraChange);
   const lastTransitionRef = useRef<number>(transitionCounter);
   const appliedArchRef = useRef<string | null>(null);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return false;
+    }
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(mq.matches);
+    const handleChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener("change", handleChange);
+    return () => mq.removeEventListener("change", handleChange);
+  }, []);
 
   useEffect(() => {
     onCameraChangeRef.current = onCameraChange;
@@ -72,15 +89,28 @@ export function SceneCameraRig({
     desiredTargetRef.current = null;
   }, [architectureId, camera, initialPreset]);
 
-  // Animate smoothly to the requested preset when user clicks Fit Scene or Reset Camera.
+  // Animate smoothly (or snap under reduced motion) when user clicks preset, Fit Scene, or Reset Camera.
   useEffect(() => {
     if (appliedArchRef.current === null) return;
     if (transitionCounter === lastTransitionRef.current) return;
     lastTransitionRef.current = transitionCounter;
     const next = targetPresetRef.current;
+    if (reducedMotion) {
+      camera.position.set(...next.position);
+      if (controlsRef.current) {
+        controlsRef.current.target.set(...next.target);
+        controlsRef.current.update();
+      } else {
+        camera.lookAt(...next.target);
+      }
+      desiredPosRef.current = null;
+      desiredTargetRef.current = null;
+      onCameraChangeRef.current(next);
+      return;
+    }
     desiredPosRef.current = new Vector3(...next.position);
     desiredTargetRef.current = new Vector3(...next.target);
-  }, [transitionCounter]);
+  }, [transitionCounter, camera, reducedMotion]);
 
   useFrame((_, rawDelta) => {
     const controls = controlsRef.current;

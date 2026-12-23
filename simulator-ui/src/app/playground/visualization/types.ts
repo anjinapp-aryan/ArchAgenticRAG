@@ -2,6 +2,21 @@ import type { StrategyId, TraceEvent, TraceStatus } from "../types";
 
 export type RendererMode = "2d" | "3d";
 
+export type ExecutionSource = "static" | "demo" | "real";
+
+export type LaneId = "indexing" | "query" | "shared";
+
+export type EdgeSemanticRole =
+  | "ingest"
+  | "embed-index"
+  | "store"
+  | "query-input"
+  | "embed-query"
+  | "search"
+  | "augment"
+  | "generate"
+  | "output";
+
 export type NodeCategory =
   | "source"
   | "processing"
@@ -31,11 +46,15 @@ export interface ArchitectureNode {
   sublabel?: string;
   category: NodeCategory;
   description?: string;
+  lane?: LaneId;
+  role?: string;
+  responsibilities?: string[];
+  configSummary?: Record<string, string>;
   position2d: NodePosition2D;
   position3d: Vec3;
   matchSteps: string[];
   status?: TraceStatus;
-  /** Corresponding node ID in the alternate renderer when topologies differ (e.g., Naive 7-stage 3D sample). */
+  /** Corresponding node ID in the alternate renderer when topologies differ (e.g., Naive 9-node 3D topology). */
   mappedNodeId?: string;
   metadata?: Record<string, unknown>;
 }
@@ -45,6 +64,9 @@ export interface ArchitectureEdge {
   source: string;
   target: string;
   label?: string;
+  packetLabel?: string;
+  lane?: LaneId;
+  semanticRole?: EdgeSemanticRole;
   dashed?: boolean;
   curveY?: number;
   directional: boolean;
@@ -111,11 +133,14 @@ export interface VisualizationPlan {
   };
   nodes: ArchitectureNode[];
   edges: ArchitectureEdge[];
-  source: "playground-layout" | "sample-3d-naive";
+  source: "playground-layout" | "sample-3d-naive" | "naive-3d";
+  executionSource?: ExecutionSource;
 }
 
 export interface VisualizationState {
   rendererMode: RendererMode;
+  executionSource: ExecutionSource;
+  demoStepIndex: number;
   architectureId: StrategyId;
   executionId: string | null;
   isRunning: boolean;

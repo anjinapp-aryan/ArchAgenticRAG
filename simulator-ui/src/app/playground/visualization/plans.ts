@@ -11,6 +11,7 @@ import type {
   Bounds3D,
   CameraPreset,
   ExecutionMetricsSnapshot,
+  ExecutionSource,
   ModularPlanConfig,
   NodeCategory,
   RendererMode,
@@ -18,6 +19,25 @@ import type {
   VisualizationPlan,
   WebGLSupportResult,
 } from "./types";
+import {
+  NAIVE_2D_TO_3D_EDGE_MAP,
+  NAIVE_2D_TO_3D_NODE_MAP,
+  NAIVE_3D_TO_2D_EDGE_MAP,
+  NAIVE_3D_TO_2D_NODE_MAP,
+  NAIVE_RAG_3D_EDGES,
+  NAIVE_RAG_3D_NODES,
+} from "./naive-rag-3d";
+
+export {
+  NAIVE_2D_TO_3D_EDGE_MAP,
+  NAIVE_2D_TO_3D_NODE_MAP,
+  NAIVE_3D_TO_2D_EDGE_MAP,
+  NAIVE_3D_TO_2D_NODE_MAP,
+  NAIVE_RAG_CAMERA_PRESETS,
+  NAIVE_RAG_DEMO_STEPS,
+  LANE_COLORS,
+  LANE_LABELS,
+} from "./naive-rag-3d";
 
 interface RawLayoutNode {
   id: string;
@@ -443,133 +463,9 @@ export const ARCHITECTURE_LAYOUTS_2D: Record<StrategyId, RawStrategyLayout> = {
 };
 
 /**
- * Bidirectional mapping between the 4-node existing Naive 2D SVG layout and the
- * 7-stage Phase 3D-01 sample Naive RAG 3D topology so component selection survives toggling.
+ * Naive RAG 3D two-lane topology and bidirectional maps live in `./naive-rag-3d.ts`
+ * and are re-exported above to keep architecture topology separate from generic helpers.
  */
-export const NAIVE_2D_TO_3D_NODE_MAP: Record<string, string> = {
-  corpus: "documents",
-  embed: "embedding",
-  context: "retriever",
-  generate: "llm",
-};
-
-export const NAIVE_3D_TO_2D_NODE_MAP: Record<string, string> = {
-  documents: "corpus",
-  chunking: "corpus",
-  embedding: "embed",
-  vector_db: "embed",
-  retriever: "context",
-  llm: "generate",
-  answer: "generate",
-};
-
-/**
- * Bidirectional mapping between Naive 2D SVG edge IDs and Naive 3D sample edge IDs
- * so edge selection survives 2D <-> 3D renderer switches.
- */
-export const NAIVE_2D_TO_3D_EDGE_MAP: Record<string, string> = {
-  "corpus->embed:0": "chunking->embedding",
-  "embed->context:1": "vector_db->retriever",
-  "context->generate:2": "retriever->llm",
-};
-
-export const NAIVE_3D_TO_2D_EDGE_MAP: Record<string, string> = {
-  "documents->chunking": "corpus->embed:0",
-  "chunking->embedding": "corpus->embed:0",
-  "embedding->vector_db": "embed->context:1",
-  "vector_db->retriever": "embed->context:1",
-  "retriever->llm": "context->generate:2",
-  "llm->answer": "context->generate:2",
-};
-
-const NAIVE_SAMPLE_3D_NODES: ArchitectureNode[] = [
-  {
-    id: "documents",
-    label: "Documents",
-    sublabel: "Source corpus",
-    category: "source",
-    description: "Raw source documents (e.g., PEP corpus or custom text) entering the pipeline.",
-    position2d: { x: 30, y: 42, w: 145, h: 56 },
-    position3d: [-9.0, 0.2, 0],
-    matchSteps: ["corpus"],
-    mappedNodeId: "corpus",
-  },
-  {
-    id: "chunking",
-    label: "Chunking",
-    sublabel: "Docling HybridChunker",
-    category: "processing",
-    description: "Splits documents into bounded semantic chunks ready for embedding.",
-    position2d: { x: 30, y: 42, w: 145, h: 56 },
-    position3d: [-6.0, 0.2, 0.35],
-    matchSteps: ["corpus"],
-    mappedNodeId: "corpus",
-  },
-  {
-    id: "embedding",
-    label: "Embedding",
-    sublabel: "FastEmbed dense",
-    category: "embedding",
-    description: "Transforms text chunks and the user query into dense vector representations.",
-    position2d: { x: 225, y: 42, w: 155, h: 56 },
-    position3d: [-3.0, 0.45, -0.25],
-    matchSteps: ["retrieve"],
-    mappedNodeId: "embed",
-  },
-  {
-    id: "vector_db",
-    label: "Vector Database",
-    sublabel: "Qdrant index",
-    category: "storage",
-    description: "Stores dense chunk vectors and serves cosine similarity search.",
-    position2d: { x: 225, y: 42, w: 155, h: 56 },
-    position3d: [0.0, 0.1, 0.0],
-    matchSteps: ["retrieve"],
-    mappedNodeId: "embed",
-  },
-  {
-    id: "retriever",
-    label: "Retriever",
-    sublabel: "Top-K cosine",
-    category: "retrieval",
-    description: "Selects the top-K relevant passages and formats prompt context.",
-    position2d: { x: 430, y: 42, w: 150, h: 56 },
-    position3d: [3.0, 0.45, -0.25],
-    matchSteps: ["retrieve"],
-    mappedNodeId: "context",
-  },
-  {
-    id: "llm",
-    label: "LLM",
-    sublabel: "Grounded prompt",
-    category: "ai",
-    description: "Single-pass language model call synthesizing evidence into a response.",
-    position2d: { x: 630, y: 42, w: 155, h: 56 },
-    position3d: [6.0, 0.6, 0.2],
-    matchSteps: ["generate"],
-    mappedNodeId: "generate",
-  },
-  {
-    id: "answer",
-    label: "Answer",
-    sublabel: "Cited output",
-    category: "output",
-    description: "Final grounded answer returned with source chunk citations.",
-    position2d: { x: 630, y: 42, w: 155, h: 56 },
-    position3d: [9.0, 0.2, 0],
-    matchSteps: ["generate"],
-    mappedNodeId: "generate",
-  },
-];
-
-const NAIVE_SAMPLE_3D_EDGES: ArchitectureEdge[] = [
-  { id: "documents->chunking", source: "documents", target: "chunking", directional: true, kind: "primary", label: "Parse" },
-  { id: "chunking->embedding", source: "chunking", target: "embedding", directional: true, kind: "primary", label: "Chunks" },
-  { id: "embedding->vector_db", source: "embedding", target: "vector_db", directional: true, kind: "primary", label: "Vectors" },
-  { id: "vector_db->retriever", source: "vector_db", target: "retriever", directional: true, kind: "primary", label: "Search" },
-  { id: "retriever->llm", source: "retriever", target: "llm", directional: true, kind: "primary", label: "Top-K" },
-  { id: "llm->answer", source: "llm", target: "answer", directional: true, kind: "primary", label: "Response" },
-];
 
 export const CATEGORY_COLORS: Record<NodeCategory, string> = {
   source: "#06b6d4",
@@ -678,6 +574,7 @@ export function buildVisualizationPlan(
   strategy: StrategyId,
   options: {
     rendererMode?: RendererMode;
+    executionSource?: ExecutionSource;
     meta?: StrategyMeta;
     trace?: TraceEvent[];
     modularConfig?: ModularPlanConfig;
@@ -686,6 +583,7 @@ export function buildVisualizationPlan(
 ): VisualizationPlan {
   const {
     rendererMode = "2d",
+    executionSource = traceHasData(options.trace) ? "real" : "static",
     meta,
     trace = [],
     modularConfig,
@@ -705,22 +603,27 @@ export function buildVisualizationPlan(
   };
 
   if (strategy === "naive" && rendererMode === "3d") {
-    const statusMap = deriveNodeStatuses(NAIVE_SAMPLE_3D_NODES, trace, activeStepIndex);
+    const statusMap = deriveNodeStatuses(NAIVE_RAG_3D_NODES, trace, activeStepIndex);
     return {
       architectureId: strategy,
       metadata: {
         ...baseMetadata,
-        isSample3dTopology: true,
+        isSample3dTopology: false,
         sampleNote:
-          "Phase 3D-01 sample 7-stage Naive RAG topology validating reusable 3D primitives and 2D <-> 3D state sync.",
+          executionSource === "demo"
+            ? "Demo / simulated data flow animation only — no backend call executed and no real metrics generated."
+            : executionSource === "real"
+            ? "Status badges and metrics reflect the real POST /api/playground/run execution."
+            : "Static two-lane Naive RAG architecture (offline indexing + online query sharing one Embedding Model).",
       },
       canvas2d: { width: raw.width, height: raw.height },
-      nodes: NAIVE_SAMPLE_3D_NODES.map((node) => ({
+      nodes: NAIVE_RAG_3D_NODES.map((node) => ({
         ...node,
-        status: statusMap[node.id],
+        status: executionSource === "real" ? statusMap[node.id] : undefined,
       })),
-      edges: NAIVE_SAMPLE_3D_EDGES.map((edge) => ({ ...edge })),
-      source: "sample-3d-naive",
+      edges: NAIVE_RAG_3D_EDGES.map((edge) => ({ ...edge })),
+      source: "naive-3d",
+      executionSource,
     };
   }
 
@@ -767,7 +670,7 @@ export function buildVisualizationPlan(
   const statusMap = deriveNodeStatuses(nodes, trace, activeStepIndex);
   const nodesWithStatus = nodes.map((node) => ({
     ...node,
-    status: statusMap[node.id],
+    status: executionSource === "real" ? statusMap[node.id] : undefined,
   }));
 
   const edges: ArchitectureEdge[] = raw.edges.map((edge, idx) => ({
@@ -795,12 +698,17 @@ export function buildVisualizationPlan(
     nodes: nodesWithStatus,
     edges,
     source: "playground-layout",
+    executionSource,
   };
+}
+
+function traceHasData(trace?: TraceEvent[]): boolean {
+  return Array.isArray(trace) && trace.length > 0;
 }
 
 /**
  * Resolves a stored selected node ID against the active plan, bridging Naive RAG's
- * 4-node 2D SVG layout and 7-stage 3D sample topology without losing selection state.
+ * 4-node 2D SVG layout and 9-node converging 3D topology without losing selection state.
  */
 export function resolveSelectedNodeId(
   plan: VisualizationPlan,
@@ -811,10 +719,11 @@ export function resolveSelectedNodeId(
     return selectedNodeId;
   }
   if (plan.architectureId === "naive") {
-    const targetId =
-      plan.source === "sample-3d-naive"
-        ? NAIVE_2D_TO_3D_NODE_MAP[selectedNodeId]
-        : NAIVE_3D_TO_2D_NODE_MAP[selectedNodeId];
+    const is3dNaive =
+      plan.source === "naive-3d" || plan.source === "sample-3d-naive";
+    const targetId = is3dNaive
+      ? NAIVE_2D_TO_3D_NODE_MAP[selectedNodeId]
+      : NAIVE_3D_TO_2D_NODE_MAP[selectedNodeId];
     if (targetId && plan.nodes.some((n) => n.id === targetId)) {
       return targetId;
     }
@@ -824,7 +733,7 @@ export function resolveSelectedNodeId(
 
 /**
  * Resolves a stored selected edge ID against the active plan, bridging Naive RAG's
- * 2D SVG edges and 7-stage 3D sample edges without losing selection state.
+ * 2D SVG edges and 9-edge converging 3D edges without losing selection state.
  */
 export function resolveSelectedEdgeId(
   plan: VisualizationPlan,
@@ -835,10 +744,11 @@ export function resolveSelectedEdgeId(
     return selectedEdgeId;
   }
   if (plan.architectureId === "naive") {
-    const targetId =
-      plan.source === "sample-3d-naive"
-        ? NAIVE_2D_TO_3D_EDGE_MAP[selectedEdgeId]
-        : NAIVE_3D_TO_2D_EDGE_MAP[selectedEdgeId];
+    const is3dNaive =
+      plan.source === "naive-3d" || plan.source === "sample-3d-naive";
+    const targetId = is3dNaive
+      ? NAIVE_2D_TO_3D_EDGE_MAP[selectedEdgeId]
+      : NAIVE_3D_TO_2D_EDGE_MAP[selectedEdgeId];
     if (targetId && plan.edges.some((e) => e.id === targetId)) {
       return targetId;
     }
