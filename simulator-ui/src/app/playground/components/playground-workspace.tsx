@@ -49,8 +49,10 @@ import {
   JINA_RERANKER_ID,
   getModularCompatibilityWarnings,
 } from "../helpers";
+import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
+import { buildExecutionId, toMetricsSnapshot } from "../visualization/plans";
 import { AgentTracePanel } from "./agent-trace-panel";
-import { ArchitectureDiagram } from "./architecture-diagram";
+import { ArchitectureRenderer } from "./architecture-renderer";
 import { ComparisonView } from "./comparison-view";
 import { EducationPanel } from "./education-panel";
 import { GraphVisualizer } from "./graph-visualizer";
@@ -122,11 +124,30 @@ export function PlaygroundWorkspace() {
   const [compareResult, setCompareResult] = useState<CompareResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const setVizArchitectureId = useVisualizationStore((s) => s.setArchitectureId);
+  const syncVizExecution = useVisualizationStore((s) => s.syncExecution);
+
   const strategies = meta?.strategies ?? FALLBACK_STRATEGIES;
   const activeMeta = useMemo(
     () => strategies.find((s) => s.id === strategy) || strategies[0],
     [strategies, strategy]
   );
+
+  // Keep shared visualization store synchronized from the single execution owner.
+  useEffect(() => {
+    setVizArchitectureId(strategy);
+  }, [strategy, setVizArchitectureId]);
+
+  useEffect(() => {
+    const activeResult = result?.strategy === strategy ? result : null;
+    syncVizExecution({
+      architectureId: strategy,
+      executionId: buildExecutionId(activeResult),
+      isRunning: mode === "single" ? isRunning : false,
+      events: activeResult?.trace ?? [],
+      metrics: toMetricsSnapshot(activeResult),
+    });
+  }, [strategy, result, isRunning, mode, syncVizExecution]);
 
   const configuredProviders = useMemo(
     () => (meta?.providers || []).filter((p) => p.configured),
@@ -919,8 +940,9 @@ export function PlaygroundWorkspace() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <ArchitectureDiagram
+            <ArchitectureRenderer
               strategy={strategy}
+              strategyMeta={activeMeta}
               trace={result?.strategy === strategy ? result.trace : []}
               isRunning={isRunning}
               modularConfig={
