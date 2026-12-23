@@ -64,6 +64,7 @@ interface Scene3DViewportProps {
   hoveredNodeId: string | null;
   activeNodeIds: string[];
   isRunning: boolean;
+  executionError?: string | null;
   playback: PlaybackState;
   metrics: ExecutionMetricsSnapshot | null;
   savedCameraPreset?: CameraPreset;
@@ -92,6 +93,7 @@ export function Scene3DViewport({
   hoveredNodeId,
   activeNodeIds,
   isRunning,
+  executionError = null,
   playback,
   metrics,
   savedCameraPreset,
@@ -262,10 +264,25 @@ export function Scene3DViewport({
     }
     if (executionSource === "real" && selectedNode.status) {
       const statusColor = getStatusColor(selectedNode.status) ?? "#10b981";
+      const statusClassName =
+        selectedNode.status === "error"
+          ? "border-red-500/40 bg-red-500/10 text-red-300"
+          : selectedNode.status === "skipped" || selectedNode.status === "fallback"
+          ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+          : selectedNode.status === "retried"
+          ? "border-blue-500/40 bg-blue-500/10 text-blue-300"
+          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300";
       return {
         label: selectedNode.status,
         color: statusColor,
-        className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
+        className: statusClassName,
+      };
+    }
+    if (executionSource === "real" && executionError) {
+      return {
+        label: "not run",
+        color: "#94a3b8",
+        className: "border-slate-700 bg-slate-900/80 text-slate-400",
       };
     }
     return {
@@ -273,7 +290,7 @@ export function Scene3DViewport({
       color: null,
       className: "border-slate-700 bg-slate-900 text-slate-400",
     };
-  }, [selectedNode, isRunning, executionSource, demoActiveNodeSet]);
+  }, [selectedNode, isRunning, executionSource, executionError, demoActiveNodeSet]);
 
   if (webglStatus.checked && !webglStatus.supported) {
     return (
@@ -333,12 +350,28 @@ export function Scene3DViewport({
                 </span>
               )}
               {executionSource === "real" && hasRealRun && (
-                <span
-                  data-testid="execution-source-badge"
-                  className="rounded-full border border-emerald-500/50 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300"
-                >
-                  REAL EXECUTION
-                </span>
+                isRunning ? (
+                  <span
+                    data-testid="execution-source-badge"
+                    className="rounded-full border border-cyan-500/50 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-cyan-300"
+                  >
+                    REAL EXECUTION · RUNNING
+                  </span>
+                ) : executionError ? (
+                  <span
+                    data-testid="execution-source-badge"
+                    className="rounded-full border border-red-500/50 bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-300"
+                  >
+                    REAL EXECUTION · ERROR
+                  </span>
+                ) : (
+                  <span
+                    data-testid="execution-source-badge"
+                    className="rounded-full border border-emerald-500/50 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300"
+                  >
+                    REAL EXECUTION
+                  </span>
+                )
               )}
               <span className="hidden sm:inline text-[11px] text-slate-400">
                 {plan.nodes.length} nodes · {plan.edges.length} connections
@@ -353,12 +386,15 @@ export function Scene3DViewport({
             >
               <button
                 type="button"
+                disabled={isRunning}
                 aria-pressed={executionSource === "static"}
                 aria-label="Show static architecture view"
                 onClick={() => onSetExecutionSource?.("static")}
                 className={`rounded px-2 py-0.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                   executionSource === "static"
                     ? "bg-slate-700 text-white"
+                    : isRunning
+                    ? "cursor-not-allowed text-slate-600"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -367,12 +403,15 @@ export function Scene3DViewport({
               {isNaive3d && (
                 <button
                   type="button"
+                  disabled={isRunning}
                   aria-pressed={executionSource === "demo"}
                   aria-label="Show simulated demo data flow"
                   onClick={() => onSetExecutionSource?.("demo")}
                   className={`rounded px-2 py-0.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                     executionSource === "demo"
                       ? "bg-gradient-to-r from-violet-600/80 to-amber-500/80 text-white"
+                      : isRunning
+                      ? "cursor-not-allowed text-slate-600"
                       : "text-slate-400 hover:text-purple-200"
                   }`}
                 >
@@ -932,42 +971,114 @@ export function Scene3DViewport({
                     ? "Previous Real Run Metrics (not from Demo)"
                     : "Execution State"}
                 </span>
-                <span className="font-mono text-cyan-300 shrink-0">
-                  {executionSource === "demo" ? "demo" : playback.status}
+                <span
+                  data-testid="inspector-execution-state"
+                  className={`font-mono shrink-0 ${
+                    executionError && !isRunning && executionSource === "real"
+                      ? "text-red-300"
+                      : "text-cyan-300"
+                  }`}
+                >
+                  {executionSource === "demo"
+                    ? "demo"
+                    : isRunning
+                    ? "running"
+                    : executionError && executionSource === "real"
+                    ? "error"
+                    : playback.status}
                 </span>
               </div>
+              {executionError && executionSource === "real" && !isRunning && (
+                <div
+                  role="alert"
+                  className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[10px] leading-snug text-red-200 break-words"
+                >
+                  {executionError}
+                </div>
+              )}
               {metrics ? (
-                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-                  <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
-                    <div className="text-slate-400">Total</div>
-                    <div className="font-mono font-semibold text-white">
-                      {metrics.totalLatencyMs.toFixed(0)} ms
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                    <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                      <div className="text-slate-400">Total</div>
+                      <div className="font-mono font-semibold text-white">
+                        {metrics.totalLatencyMs.toFixed(1)} ms
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                      <div className="text-slate-400">Retrieval</div>
+                      <div className="font-mono font-semibold text-white">
+                        {metrics.retrievalLatencyMs.toFixed(1)} ms
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                      <div className="text-slate-400">Chunks</div>
+                      <div className="font-mono font-semibold text-white">
+                        {metrics.chunksCount}
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                      <div className="text-slate-400">Context</div>
+                      <div
+                        className="font-mono font-semibold text-white"
+                        title={`${metrics.contextChars} chars`}
+                      >
+                        {metrics.contextTokensApprox} tok
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                      <div className="text-slate-400">LLM Calls</div>
+                      <div className="font-mono font-semibold text-white">
+                        {metrics.llmCalls}
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                      <div className="text-slate-400">Tokens</div>
+                      <div
+                        className="font-mono font-semibold text-white"
+                        title={
+                          metrics.inputTokens != null || metrics.outputTokens != null
+                            ? `in: ${metrics.inputTokens ?? "?"} / out: ${metrics.outputTokens ?? "?"}`
+                            : "Token usage not reported by provider"
+                        }
+                      >
+                        {metrics.totalTokens ?? "—"}
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                      <div className="text-slate-400">R@{metrics.k}</div>
+                      <div className="font-mono font-semibold text-white">
+                        {metrics.metricsAvailable && metrics.recallAtK !== null
+                          ? metrics.recallAtK.toFixed(3)
+                          : "—"}
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                      <div className="text-slate-400">MRR / nDCG</div>
+                      <div className="font-mono font-semibold text-white">
+                        {metrics.metricsAvailable
+                          ? `${metrics.mrr?.toFixed(2) ?? "—"} / ${metrics.ndcgAtK?.toFixed(2) ?? "—"}`
+                          : "—"}
+                      </div>
                     </div>
                   </div>
-                  <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
-                    <div className="text-slate-400">Chunks</div>
-                    <div className="font-mono font-semibold text-white">
-                      {metrics.chunksCount}
+                  {(metrics.providerUsed || metrics.modelUsed) && (
+                    <div className="truncate font-mono text-[9.5px] text-slate-400" title={`${metrics.providerUsed ?? ""}/${metrics.modelUsed ?? ""}`}>
+                      {metrics.providerUsed}/{metrics.modelUsed}
+                      {metrics.retrieverMode ? ` · ${metrics.retrieverMode}` : ""}
                     </div>
-                  </div>
-                  <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
-                    <div className="text-slate-400">LLM Calls</div>
-                    <div className="font-mono font-semibold text-white">
-                      {metrics.llmCalls}
-                    </div>
-                  </div>
-                  <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
-                    <div className="text-slate-400">R@{metrics.k}</div>
-                    <div className="font-mono font-semibold text-white">
-                      {metrics.metricsAvailable && metrics.recallAtK !== null
-                        ? metrics.recallAtK.toFixed(3)
-                        : "—"}
-                    </div>
-                  </div>
+                  )}
+                  {!metrics.metricsAvailable && metrics.metricsReason && (
+                    <p className="text-[9.5px] leading-snug text-amber-300/80">
+                      IR metrics unavailable: {metrics.metricsReason}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-400 leading-snug">
-                  No real run yet — metrics appear only after executing {plan.metadata.name} above.
+                  {isRunning
+                    ? `Executing ${plan.metadata.name} via POST /api/playground/run...`
+                    : `No real run yet — metrics appear only after executing ${plan.metadata.name} above.`}
                 </p>
               )}
               {plan.metadata.sampleNote && (

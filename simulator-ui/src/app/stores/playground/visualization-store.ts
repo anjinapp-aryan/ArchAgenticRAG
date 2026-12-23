@@ -121,7 +121,13 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         (state.metrics?.k ?? null) === (metrics?.k ?? null) &&
         (state.metrics?.metricsAvailable ?? null) === (metrics?.metricsAvailable ?? null) &&
         (state.metrics?.totalTokens ?? null) === (metrics?.totalTokens ?? null) &&
+        (state.metrics?.inputTokens ?? null) === (metrics?.inputTokens ?? null) &&
+        (state.metrics?.outputTokens ?? null) === (metrics?.outputTokens ?? null) &&
         (state.metrics?.estimatedCostUsd ?? null) === (metrics?.estimatedCostUsd ?? null) &&
+        (state.metrics?.metricsReason ?? null) === (metrics?.metricsReason ?? null) &&
+        (state.metrics?.providerUsed ?? null) === (metrics?.providerUsed ?? null) &&
+        (state.metrics?.modelUsed ?? null) === (metrics?.modelUsed ?? null) &&
+        (state.metrics?.retrieverMode ?? null) === (metrics?.retrieverMode ?? null) &&
         (state.metrics?.llmCalls ?? null) === (metrics?.llmCalls ?? null);
       const sameEvents =
         state.events.length === events.length &&
@@ -158,9 +164,10 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         return state;
       }
 
+      const stoppedFromRunning = state.isRunning && !isRunning;
       const nextPlayback: PlaybackState = isRunning
         ? { status: "playing", stepIndex: -1, totalSteps: events.length, speed: state.playback.speed }
-        : isNewRun
+        : isNewRun || stoppedFromRunning
         ? {
             status: events.length > 0 ? "completed" : "idle",
             stepIndex: events.length > 0 ? events.length - 1 : -1,

@@ -13,11 +13,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ detail: "Invalid JSON request body." }, { status: 400 });
   }
   try {
+    const timeoutSignal = AbortSignal.timeout(190_000);
+    const signal =
+      typeof AbortSignal.any === "function"
+        ? AbortSignal.any([req.signal, timeoutSignal])
+        : timeoutSignal;
     const upstream = await fetch(getSimulatorApiUrl("/api/playground/run"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(190_000),
+      signal,
     });
     const text = await upstream.text();
     return new NextResponse(text, {

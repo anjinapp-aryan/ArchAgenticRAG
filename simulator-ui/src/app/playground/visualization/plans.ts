@@ -854,12 +854,18 @@ export function toMetricsSnapshot(
     chunksCount: response.retrieved_chunks.length,
     llmCalls: response.usage.llm_calls,
     totalTokens: response.usage.total_tokens,
+    inputTokens: response.usage.input_tokens ?? null,
+    outputTokens: response.usage.output_tokens ?? null,
     estimatedCostUsd: response.usage.estimated_cost_usd,
     recallAtK: response.metrics.recall_at_k,
     mrr: response.metrics.mrr,
     ndcgAtK: response.metrics.ndcg_at_k,
     k: response.metrics.k,
     metricsAvailable: response.metrics.available,
+    metricsReason: response.metrics.reason ?? null,
+    providerUsed: response.provider_used,
+    modelUsed: response.model_used,
+    retrieverMode: response.retriever_mode,
   };
 }
 

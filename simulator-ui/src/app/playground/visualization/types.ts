@@ -116,12 +116,18 @@ export interface ExecutionMetricsSnapshot {
   chunksCount: number;
   llmCalls: number;
   totalTokens: number | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
   estimatedCostUsd: number | null;
   recallAtK: number | null;
   mrr: number | null;
   ndcgAtK: number | null;
   k: number;
   metricsAvailable: boolean;
+  metricsReason?: string | null;
+  providerUsed?: string;
+  modelUsed?: string;
+  retrieverMode?: string;
 }
 
 export interface VisualizationPlan {

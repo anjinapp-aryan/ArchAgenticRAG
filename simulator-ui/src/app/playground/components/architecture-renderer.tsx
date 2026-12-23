@@ -45,6 +45,7 @@ interface ArchitectureRendererProps {
   strategyMeta?: StrategyMeta;
   trace?: TraceEvent[];
   isRunning?: boolean;
+  executionError?: string | null;
   modularConfig?: ModularPlanConfig;
 }
 
@@ -53,6 +54,7 @@ export function ArchitectureRenderer({
   strategyMeta,
   trace = [],
   isRunning = false,
+  executionError = null,
   modularConfig,
 }: ArchitectureRendererProps) {
   const rendererMode = useVisualizationStore((s) => s.rendererMode);
@@ -80,7 +82,8 @@ export function ArchitectureRenderer({
   const [isDemoPlaying, setIsDemoPlaying] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
-  const hasRealRun = trace.length > 0 || metrics !== null || isRunning;
+  const hasRealRun =
+    trace.length > 0 || metrics !== null || isRunning || Boolean(executionError);
 
   // Respect prefers-reduced-motion: never auto-advance demo playback when reduced motion is requested.
   useEffect(() => {
@@ -455,6 +458,7 @@ export function ArchitectureRenderer({
             hoveredNodeId={hoveredNodeId}
             activeNodeIds={activeNodeIds}
             isRunning={isRunning}
+            executionError={executionError}
             playback={playback}
             metrics={metrics}
             savedCameraPreset={savedCameraPreset}

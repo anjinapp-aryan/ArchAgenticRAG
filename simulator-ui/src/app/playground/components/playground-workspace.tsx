@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -123,6 +123,13 @@ export function PlaygroundWorkspace() {
   const [result, setResult] = useState<PlaygroundResponse | null>(null);
   const [compareResult, setCompareResult] = useState<CompareResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      activeAbortRef.current?.abort();
+    };
+  }, []);
 
   const setVizArchitectureId = useVisualizationStore((s) => s.setArchitectureId);
   const syncVizExecution = useVisualizationStore((s) => s.syncExecution);
@@ -271,18 +278,29 @@ export function PlaygroundWorkspace() {
     };
   };
 
+  const handleCancelRun = () => {
+    if (activeAbortRef.current) {
+      activeAbortRef.current.abort();
+    }
+  };
+
   const handleRunSingle = async () => {
     if (!query.trim()) {
       toast.error("Please enter a question.");
       return;
     }
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
     setIsRunning(true);
     setErrorMessage(null);
+    setResult(null);
     try {
       const res = await fetch("/api/playground/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...buildSharedPayload(), strategy }),
+        signal: controller.signal,
       });
       const rawText = await res.text();
       let data: Record<string, unknown> = {};
@@ -293,16 +311,33 @@ export function PlaygroundWorkspace() {
       }
       if (!res.ok) throw new Error(String(data?.detail || `HTTP ${res.status}`));
       const typed = data as unknown as PlaygroundResponse;
+      if (activeAbortRef.current !== controller) return;
       setResult(typed);
-      toast.success(`${typed.strategy_name} complete`, {
-        description: `${typed.provider_used}/${typed.model_used} · ${typed.total_latency_ms} ms`,
-      });
+      if (typed.error) {
+        toast.error(`${typed.strategy_name} returned an error`, {
+          description: typed.error,
+        });
+      } else {
+        toast.success(`${typed.strategy_name} complete`, {
+          description: `${typed.provider_used}/${typed.model_used} · ${typed.total_latency_ms} ms`,
+        });
+      }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMessage(msg);
-      toast.error("Run failed", { description: msg });
+      if (activeAbortRef.current !== controller) return;
+      if (err instanceof DOMException && err.name === "AbortError") {
+        const msg = "Execution cancelled by user.";
+        setErrorMessage(msg);
+        toast.info(msg);
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        setErrorMessage(msg);
+        toast.error("Run failed", { description: msg });
+      }
     } finally {
-      setIsRunning(false);
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+        setIsRunning(false);
+      }
     }
   };
 
@@ -477,7 +512,14 @@ export function PlaygroundWorkspace() {
               key={s.id}
               type="button"
               aria-pressed={isSelected}
-              onClick={() => (mode === "single" ? setStrategy(s.id) : toggleCompareStrategy(s.id))}
+              onClick={() => {
+                if (mode === "single") {
+                  if (s.id !== strategy) setErrorMessage(null);
+                  setStrategy(s.id);
+                } else {
+                  toggleCompareStrategy(s.id);
+                }
+              }}
               className={`group rounded-xl border p-3.5 text-left transition-all ${
                 isSelected
                   ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary/40"
@@ -521,24 +563,37 @@ export function PlaygroundWorkspace() {
                   : "Every selected architecture runs on the exact same question, corpus, embedding model, and generator model."}
               </CardDescription>
             </div>
-            <Button
-              size="lg"
-              onClick={mode === "single" ? handleRunSingle : handleRunCompare}
-              disabled={isRunning}
-              className="min-w-[175px]"
-            >
-              {isRunning ? (
-                <>
-                  <RotateCw className="mr-2 h-4 w-4 animate-spin" />
-                  Running...
-                </>
-              ) : (
-                <>
-                  <Play className="mr-2 h-4 w-4" />
-                  {mode === "single" ? `Run ${activeMeta.name}` : `Compare (${compareSelection.length})`}
-                </>
+            <div className="flex items-center gap-2">
+              {mode === "single" && isRunning && (
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  onClick={handleCancelRun}
+                  className="border-destructive/50 text-destructive hover:bg-destructive/10"
+                >
+                  Cancel
+                </Button>
               )}
-            </Button>
+              <Button
+                size="lg"
+                onClick={mode === "single" ? handleRunSingle : handleRunCompare}
+                disabled={isRunning}
+                className="min-w-[175px]"
+              >
+                {isRunning ? (
+                  <>
+                    <RotateCw className="mr-2 h-4 w-4 animate-spin" />
+                    Running...
+                  </>
+                ) : (
+                  <>
+                    <Play className="mr-2 h-4 w-4" />
+                    {mode === "single" ? `Run ${activeMeta.name}` : `Compare (${compareSelection.length})`}
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -945,6 +1000,7 @@ export function PlaygroundWorkspace() {
               strategyMeta={activeMeta}
               trace={result?.strategy === strategy ? result.trace : []}
               isRunning={isRunning}
+              executionError={errorMessage || (result?.strategy === strategy ? result.error : null)}
               modularConfig={
                 strategy === "modular"
                   ? {

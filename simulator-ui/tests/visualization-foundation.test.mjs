@@ -644,5 +644,79 @@ test("Zustand visualization store preserves state across repeated 2D <-> 3D togg
   assert.equal(useVisualizationStore.getState().executionSource, "static");
   assert.equal(useVisualizationStore.getState().demoStepIndex, -1);
 
+  // 9. Running -> failed/cancelled first run (no events, null executionId) exits "playing" back to "idle"
+  useVisualizationStore.setState({
+    rendererMode: "3d",
+    architectureId: "naive",
+    executionSource: "demo",
+    demoStepIndex: 3,
+    executionId: null,
+    isRunning: false,
+    events: [],
+    metrics: null,
+    playback: { status: "idle", stepIndex: -1, totalSteps: 0, speed: 1 },
+  });
+  useVisualizationStore.getState().syncExecution({
+    architectureId: "naive",
+    executionId: null,
+    isRunning: true,
+    events: [],
+    metrics: null,
+  });
+  assert.equal(useVisualizationStore.getState().executionSource, "real");
+  assert.equal(useVisualizationStore.getState().demoStepIndex, -1);
+  assert.equal(useVisualizationStore.getState().playback.status, "playing");
+
+  useVisualizationStore.getState().syncExecution({
+    architectureId: "naive",
+    executionId: null,
+    isRunning: false,
+    events: [],
+    metrics: null,
+  });
+  assert.equal(useVisualizationStore.getState().isRunning, false);
+  assert.equal(useVisualizationStore.getState().playback.status, "idle");
+  assert.equal(useVisualizationStore.getState().playback.stepIndex, -1);
+
   unsubscribe();
+});
+
+test("toMetricsSnapshot preserves extended real token, provider, and qrels-reason metadata", () => {
+  const realShape = {
+    strategy: "naive",
+    query: "What file name and file format does PEP 518 specify?",
+    retrieval_latency_ms: 13.99,
+    total_latency_ms: 21514.93,
+    context_chars: 3552,
+    context_tokens_approx: 888,
+    retrieved_chunks: [{ chunk_id: "c1" }, { chunk_id: "c2" }, { chunk_id: "c3" }, { chunk_id: "c4" }],
+    trace: [{ step: "corpus" }, { step: "retrieve" }, { step: "generate" }],
+    provider_used: "groq",
+    model_used: "openai/gpt-oss-120b",
+    retriever_mode: "dense",
+    usage: {
+      llm_calls: 1,
+      input_tokens: 1028,
+      output_tokens: 129,
+      total_tokens: 1157,
+      estimated_cost_usd: null,
+    },
+    metrics: {
+      available: false,
+      reason: "Demo PEP subset (5 docs) cannot be scored fairly against full-corpus qrels; switch to All PEPs.",
+      recall_at_k: null,
+      mrr: null,
+      ndcg_at_k: null,
+      k: 4,
+    },
+  };
+  const snap = toMetricsSnapshot(realShape);
+  assert.equal(snap.inputTokens, 1028);
+  assert.equal(snap.outputTokens, 129);
+  assert.equal(snap.totalTokens, 1157);
+  assert.equal(snap.providerUsed, "groq");
+  assert.equal(snap.modelUsed, "openai/gpt-oss-120b");
+  assert.equal(snap.retrieverMode, "dense");
+  assert.equal(snap.metricsAvailable, false);
+  assert.match(snap.metricsReason, /Demo PEP subset/);
 });
