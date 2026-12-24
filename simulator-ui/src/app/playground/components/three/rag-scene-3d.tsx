@@ -12,6 +12,10 @@ import type {
   VisualizationPlan,
 } from "../../visualization/types";
 import type { GraphDemoPhase } from "../../visualization/graph-rag-3d";
+import type {
+  AgenticDemoStateSnapshot,
+  AgenticReconstructedState,
+} from "../../visualization/agentic-rag-3d";
 import {
   getConnectedEdgeIds,
   getNeighborNodeIds,
@@ -21,6 +25,7 @@ import { AdvancedRagLaneGuides } from "./advanced-rag-lane-guides";
 import { ModularRagLaneGuides } from "./modular-rag-lane-guides";
 import { GraphRagLaneGuides } from "./graph-rag-lane-guides";
 import { GraphRagKnowledgeGraph3d } from "./graph-rag-knowledge-graph-3d";
+import { AgenticRagLaneGuides } from "./agentic-rag-lane-guides";
 import { RagNode3D } from "./rag-node-3d";
 import { RagEdge3D } from "./rag-edge-3d";
 import { SceneCameraRig } from "./scene-camera-rig";
@@ -40,6 +45,8 @@ interface RagScene3DProps {
   graphSelection?: GraphSelection | null;
   hoveredGraphEntityId?: string | null;
   graphFilters?: GraphFilterState;
+  agenticDemoState?: AgenticDemoStateSnapshot | null;
+  agenticReconstructedState?: AgenticReconstructedState | null;
   initialCameraPreset: CameraPreset;
   targetCameraPreset: CameraPreset;
   transitionCounter: number;
@@ -71,6 +78,8 @@ export function RagScene3D({
   graphSelection = null,
   hoveredGraphEntityId = null,
   graphFilters = { search: "", entityType: "ALL", traversedOnly: false },
+  agenticDemoState = null,
+  agenticReconstructedState = null,
   initialCameraPreset,
   targetCameraPreset,
   transitionCounter,
@@ -194,6 +203,14 @@ export function RagScene3D({
           distance={28}
         />
       )}
+      {plan.source === "agentic-3d" && (
+        <pointLight
+          position={[1.8, 7.2, -1.0]}
+          intensity={0.48}
+          color="#38bdf8"
+          distance={30}
+        />
+      )}
 
       {/* Subtle spatial reference plane & click-to-deselect floor */}
       <gridHelper args={[52, 52, "#1e3a5f", "#0f1f38"]} position={[0, -0.62, 0]} />
@@ -252,6 +269,24 @@ export function RagScene3D({
         </>
       )}
 
+      {/* Agentic RAG architectural floor zones, 3 fixed strategy pads & workflow-local AgentState plate */}
+      {plan.source === "agentic-3d" && (
+        <AgenticRagLaneGuides
+          nodes={plan.nodes}
+          agenticConfig={plan.agenticConfig}
+          activeStrategyAction={
+            executionSource === "demo"
+              ? agenticDemoState?.selectedStrategy ?? null
+              : executionSource === "real"
+              ? agenticReconstructedState?.selectedStrategy ?? null
+              : null
+          }
+          executionSource={executionSource}
+          demoState={agenticDemoState ?? null}
+          reconstructedState={agenticReconstructedState ?? null}
+        />
+      )}
+
       {/* Directional edges */}
       {plan.edges.map((edge) => {
         const sourcePos = positionById[edge.source];
@@ -281,7 +316,8 @@ export function RagScene3D({
             hideUnfocusedLabel={
               plan.source === "advanced-3d" ||
               plan.source === "modular-3d" ||
-              plan.source === "graph-3d"
+              plan.source === "graph-3d" ||
+              plan.source === "agentic-3d"
             }
             onSelect={onSelectEdge}
           />

@@ -77,6 +77,7 @@ export function RagEdge3D({
   const isExplicitInactive = edge.active === false;
   const isModularEdge = edge.metadata?.isModularEdge === true;
   const isGraphEdge = edge.metadata?.isGraphEdge === true;
+  const isAgenticEdge = edge.metadata?.isAgenticEdge === true;
   const isIndexLink = edge.metadata?.isIndexLink === true;
   const isBypassEdge = edge.semanticRole === "bypass-rerank";
   const isActiveBypass =
@@ -92,11 +93,13 @@ export function RagEdge3D({
     (edge.metadata?.isPassthrough === true ||
       edge.semanticRole === "passthrough" ||
       edge.semanticRole === "keyword-search");
+  const isAgenticDashed = isAgenticEdge && Boolean(edge.dashed);
   const renderDashed =
     isExplicitInactive ||
     isBypassEdge ||
     isDisabledRerankEdge ||
-    isPassthroughEdge;
+    isPassthroughEdge ||
+    isAgenticDashed;
 
   const { curve, arrowPosition, arrowQuaternion, midPoint, dashSegments } =
     useMemo(() => {
@@ -213,6 +216,35 @@ export function RagEdge3D({
           mid.y += 1.45;
           mid.z -= 1.05;
         }
+      } else if (isAgenticEdge) {
+        if (edge.source === "rewrite_query" && edge.target === "generate") {
+          // Wide upper-back arc clearing grade_evidence
+          mid.z -= 1.2;
+          mid.y += 0.85;
+        } else if (
+          (edge.source === "grade_evidence" && edge.target === "rewrite_query") ||
+          (edge.source === "rewrite_query" && edge.target === "select_strategy")
+        ) {
+          // Smooth elevated -Z loop arc
+          mid.y += 0.45;
+          mid.z -= 0.45;
+        } else if (
+          (edge.source === "grade_evidence" && edge.target === "loop_guard") ||
+          (edge.source === "loop_guard" && edge.target === "generate")
+        ) {
+          // Smooth foreground +Z guardrail curve
+          mid.z += 0.55;
+          mid.y += 0.14;
+        } else if (
+          edge.source === "analyze" &&
+          edge.target === "direct_answer"
+        ) {
+          // Smooth foreground direct shortcut curve
+          mid.z += 0.5;
+          mid.y += 0.12;
+        } else {
+          mid.y += 0.2;
+        }
       } else if (edge.kind === "retry") {
         mid.y += Math.max(1.8, distance * 0.25);
         mid.z -= 0.9;
@@ -272,7 +304,22 @@ export function RagEdge3D({
       const tangent = bezier.getTangentAt(arrowT).normalize();
       const quat = new Quaternion().setFromUnitVectors(UP, tangent);
       const labelPoint = bezier.getPointAt(0.5);
-      labelPoint.y += edge.semanticRole === "bypass-rerank" ? 0.34 : 0.3;
+      if (isAgenticEdge) {
+        if (
+          edge.source === "corpus_loader" ||
+          edge.source === "select_strategy" ||
+          edge.source === "retrieve" ||
+          (edge.source === "grade_evidence" && edge.target === "generate")
+        ) {
+          labelPoint.y -= 0.42;
+        } else if (edge.target === "rewrite_query" || edge.source === "rewrite_query") {
+          labelPoint.y += 0.42;
+        } else {
+          labelPoint.y += 0.28;
+        }
+      } else {
+        labelPoint.y += edge.semanticRole === "bypass-rerank" ? 0.34 : 0.3;
+      }
 
       const dashes: Array<{
         position: Vector3;
@@ -315,6 +362,8 @@ export function RagEdge3D({
       isIndexLink,
       isModularEdge,
       isGraphEdge,
+      isAgenticEdge,
+      edge.source,
       edge.target,
       renderDashed,
     ]);
@@ -322,6 +371,26 @@ export function RagEdge3D({
   const isEmphasized = isSelected || isHighlighted || isDemoActive;
   const tubeRadius =
     isSelected || isDemoActive ? 0.064 : isHighlighted ? 0.056 : 0.036;
+
+  const agenticColor = !isAgenticEdge
+    ? null
+    : edge.semanticRole === "strategy-dispatch"
+    ? "#a855f7"
+    : edge.semanticRole === "evidence-grade"
+    ? "#f59e0b"
+    : edge.semanticRole === "rewrite-loop"
+    ? "#fb923c"
+    : edge.semanticRole === "guardrail-stop"
+    ? "#f43f5e"
+    : edge.semanticRole === "route-direct"
+    ? "#10b981"
+    : edge.semanticRole === "route-retrieve"
+    ? "#22d3ee"
+    : edge.semanticRole === "generate"
+    ? "#34d399"
+    : edge.semanticRole === "ingest"
+    ? "#818cf8"
+    : null;
 
   const color = isActiveBypass
     ? "#34d399"
@@ -331,6 +400,8 @@ export function RagEdge3D({
     ? "#475569"
     : isDisabledRerankEdge
     ? "#64748b"
+    : agenticColor
+    ? agenticColor
     : edge.kind === "retry"
     ? "#f59e0b"
     : edge.kind === "branch"
@@ -414,7 +485,10 @@ export function RagEdge3D({
   };
 
   const showPacketLabel = Boolean(
-    edge.packetLabel && (isSelected || isHighlighted || isDemoActive)
+    edge.packetLabel &&
+      (isAgenticEdge
+        ? isSelected
+        : isSelected || isHighlighted || isDemoActive)
   );
 
   const showEdgeLabel =

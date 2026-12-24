@@ -8,6 +8,7 @@ import { useVisualizationStore } from "@/app/stores/playground/visualization-sto
 import type { GraphPayload, StrategyId, StrategyMeta, TraceEvent } from "../types";
 import type {
   AdvancedPlanConfig,
+  AgenticPlanConfig,
   CameraPreset,
   ExecutionSource,
   GraphPlanConfig,
@@ -16,6 +17,7 @@ import type {
 } from "../visualization/types";
 import {
   buildAdvancedDemoSteps,
+  buildAgenticDemoSteps,
   buildGraphDemoSteps,
   buildModularDemoSteps,
   buildVisualizationPlan,
@@ -56,6 +58,9 @@ interface ArchitectureRendererProps {
   modularConfig?: ModularPlanConfig;
   advancedConfig?: AdvancedPlanConfig;
   graphConfig?: GraphPlanConfig;
+  agenticConfig?: AgenticPlanConfig;
+  query?: string;
+  effectiveQueries?: string[];
   graphPayload?: GraphPayload | null;
   onToggleAdvancedReranker?: (enabled: boolean) => void;
 }
@@ -69,6 +74,9 @@ export function ArchitectureRenderer({
   modularConfig,
   advancedConfig,
   graphConfig,
+  agenticConfig,
+  query = "",
+  effectiveQueries = [],
   graphPayload: graphPayloadProp,
   onToggleAdvancedReranker,
 }: ArchitectureRendererProps) {
@@ -91,6 +99,7 @@ export function ArchitectureRenderer({
   const setExecutionSource = useVisualizationStore((s) => s.setExecutionSource);
   const setDemoStepIndex = useVisualizationStore((s) => s.setDemoStepIndex);
   const setSelected = useVisualizationStore((s) => s.setSelected);
+  const setPlayback = useVisualizationStore((s) => s.setPlayback);
   const setHoveredNodeId = useVisualizationStore((s) => s.setHoveredNodeId);
   const clearHoveredNodeId = useVisualizationStore((s) => s.clearHoveredNodeId);
   const setGraphSelection = useVisualizationStore((s) => s.setGraphSelection);
@@ -133,9 +142,13 @@ export function ArchitectureRenderer({
     strategy === "naive" ||
     strategy === "advanced" ||
     strategy === "modular" ||
-    strategy === "graph";
+    strategy === "graph" ||
+    strategy === "agentic";
 
   const activeDemoSteps = useMemo(() => {
+    if (strategy === "agentic") {
+      return buildAgenticDemoSteps(agenticConfig);
+    }
     if (strategy === "graph") {
       return buildGraphDemoSteps(graphConfig);
     }
@@ -149,7 +162,7 @@ export function ArchitectureRenderer({
       return NAIVE_RAG_DEMO_STEPS;
     }
     return [];
-  }, [strategy, graphConfig, modularConfig, advancedConfig]);
+  }, [strategy, agenticConfig, graphConfig, modularConfig, advancedConfig]);
 
   // Stop local demo playback whenever leaving demo mode or switching off supported strategies.
   useEffect(() => {
@@ -197,7 +210,9 @@ export function ArchitectureRenderer({
   }, [setHoveredNodeId, strategy, rendererMode]);
 
   const activeStepIndex =
-    playback.status === "playing" && !isRunning ? playback.stepIndex : null;
+    (playback.status === "playing" || playback.status === "paused") && !isRunning
+      ? playback.stepIndex
+      : null;
 
   const plan = useMemo(
     () =>
@@ -209,6 +224,7 @@ export function ArchitectureRenderer({
         modularConfig,
         advancedConfig,
         graphConfig,
+        agenticConfig,
         activeStepIndex,
       }),
     [
@@ -220,6 +236,7 @@ export function ArchitectureRenderer({
       modularConfig,
       advancedConfig,
       graphConfig,
+      agenticConfig,
       activeStepIndex,
     ]
   );
@@ -345,6 +362,19 @@ export function ArchitectureRenderer({
       setSelected({ type: "node", id: nodeId });
     },
     [setGraphSelection, setSelected]
+  );
+
+  const handleSelectTimelineStep = useCallback(
+    (stepIndex: number, nodeId: string) => {
+      if (executionSource === "demo") {
+        setIsDemoPlaying(false);
+        setDemoStepIndex(stepIndex);
+      } else if (executionSource === "real") {
+        setPlayback({ status: "paused", stepIndex });
+      }
+      handleSelectNode(nodeId);
+    },
+    [executionSource, setDemoStepIndex, setPlayback, handleSelectNode]
   );
 
   const handleSelectEdge = useCallback(
@@ -562,6 +592,10 @@ export function ArchitectureRenderer({
             graphSelection={graphSelection}
             hoveredGraphEntityId={hoveredGraphEntityId}
             graphFilters={graphFilters}
+            trace={trace}
+            query={query}
+            effectiveQueries={effectiveQueries}
+            onSelectTimelineStep={handleSelectTimelineStep}
             onSetExecutionSource={handleSetExecutionSource}
             onStepDemo={handleStepDemo}
             onToggleDemoPlay={handleToggleDemoPlay}

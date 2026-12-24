@@ -7,6 +7,7 @@ import type {
 } from "../types";
 import type {
   AdvancedPlanConfig,
+  AgenticPlanConfig,
   ArchitectureEdge,
   ArchitectureNode,
   Bounds3D,
@@ -53,8 +54,17 @@ import {
   GRAPH_3D_TO_2D_EDGE_MAP,
   GRAPH_3D_TO_2D_NODE_MAP,
 } from "./graph-rag-3d";
+import {
+  AGENTIC_2D_TO_3D_EDGE_MAP,
+  AGENTIC_2D_TO_3D_NODE_MAP,
+  AGENTIC_3D_TO_2D_EDGE_MAP,
+  AGENTIC_3D_TO_2D_NODE_MAP,
+  buildAgenticRag3dEdges,
+  buildAgenticRag3dNodes,
+} from "./agentic-rag-3d";
 
 export * from "./graph-rag-3d";
+export * from "./agentic-rag-3d";
 
 export {
   NAIVE_2D_TO_3D_EDGE_MAP,
@@ -641,18 +651,21 @@ export function getActiveNodeIdsForStep(
   return nodes.filter((n) => n.matchSteps.includes(stepName)).map((n) => n.id);
 }
 
+export interface BuildPlanOptions {
+  rendererMode?: RendererMode;
+  executionSource?: ExecutionSource;
+  meta?: StrategyMeta;
+  trace?: TraceEvent[];
+  modularConfig?: ModularPlanConfig;
+  advancedConfig?: AdvancedPlanConfig;
+  graphConfig?: GraphPlanConfig;
+  agenticConfig?: AgenticPlanConfig;
+  activeStepIndex?: number | null;
+}
+
 export function buildVisualizationPlan(
   strategy: StrategyId,
-  options: {
-    rendererMode?: RendererMode;
-    executionSource?: ExecutionSource;
-    meta?: StrategyMeta;
-    trace?: TraceEvent[];
-    modularConfig?: ModularPlanConfig;
-    advancedConfig?: AdvancedPlanConfig;
-    graphConfig?: GraphPlanConfig;
-    activeStepIndex?: number | null;
-  } = {}
+  options: BuildPlanOptions = {}
 ): VisualizationPlan {
   const {
     rendererMode = "2d",
@@ -662,6 +675,7 @@ export function buildVisualizationPlan(
     modularConfig,
     advancedConfig,
     graphConfig,
+    agenticConfig,
     activeStepIndex = null,
   } = options;
 
@@ -795,6 +809,37 @@ export function buildVisualizationPlan(
     };
   }
 
+  if (strategy === "agentic" && rendererMode === "3d") {
+    const agenticNodes = buildAgenticRag3dNodes(agenticConfig);
+    const agenticEdges = buildAgenticRag3dEdges(agenticConfig);
+    const statusMap = deriveNodeStatuses(agenticNodes, trace, activeStepIndex);
+    return {
+      architectureId: strategy,
+      metadata: {
+        ...baseMetadata,
+        isSample3dTopology: false,
+        sampleNote:
+          executionSource === "demo"
+            ? "Demo / simulated 2-iteration bounded retry flow only — no backend call executed and no real metrics generated. Represents synchronous POST /api/playground/run invoke() with workflow-local AgentState (no checkpointer) and 3 fixed retrieval actions (no @tool registry)."
+            : executionSource === "real"
+            ? "Status badges and reconstructed AgentState reflect real synchronous POST /api/playground/run trace events (workflow-local AgentState with no checkpointer; 3 fixed retrieval actions, no @tool registry)."
+            : "Static Agentic RAG LangGraph StateGraph architecture (synchronous POST /api/playground/run, workflow-local AgentState with no checkpointer, and 3 fixed retrieval actions with no @tool registry).",
+      },
+      canvas2d: { width: raw.width, height: raw.height },
+      nodes: agenticNodes.map((node) => ({
+        ...node,
+        status:
+          executionSource === "real" && node.matchSteps.length > 0
+            ? statusMap[node.id]
+            : undefined,
+      })),
+      edges: agenticEdges,
+      source: "agentic-3d",
+      executionSource,
+      agenticConfig,
+    };
+  }
+
   const sublabelOverrides: Record<string, string | undefined> =
     strategy === "modular" && modularConfig
       ? {
@@ -835,6 +880,8 @@ export function buildVisualizationPlan(
           ? NAIVE_2D_TO_3D_NODE_MAP[node.id]
           : strategy === "graph"
           ? GRAPH_2D_TO_3D_NODE_MAP[node.id]
+          : strategy === "agentic"
+          ? AGENTIC_2D_TO_3D_NODE_MAP[node.id]
           : node.id,
     };
   });
@@ -927,6 +974,15 @@ export function resolveSelectedNodeId(
       return targetId;
     }
   }
+  if (plan.architectureId === "agentic") {
+    const is3dAgentic = plan.source === "agentic-3d";
+    const targetId = is3dAgentic
+      ? AGENTIC_2D_TO_3D_NODE_MAP[selectedNodeId]
+      : AGENTIC_3D_TO_2D_NODE_MAP[selectedNodeId];
+    if (targetId && plan.nodes.some((n) => n.id === targetId)) {
+      return targetId;
+    }
+  }
   return null;
 }
 
@@ -975,6 +1031,15 @@ export function resolveSelectedEdgeId(
     const targetId = is3dGraph
       ? GRAPH_2D_TO_3D_EDGE_MAP[selectedEdgeId]
       : GRAPH_3D_TO_2D_EDGE_MAP[selectedEdgeId];
+    if (targetId && plan.edges.some((e) => e.id === targetId)) {
+      return targetId;
+    }
+  }
+  if (plan.architectureId === "agentic") {
+    const is3dAgentic = plan.source === "agentic-3d";
+    const targetId = is3dAgentic
+      ? AGENTIC_2D_TO_3D_EDGE_MAP[selectedEdgeId]
+      : AGENTIC_3D_TO_2D_EDGE_MAP[selectedEdgeId];
     if (targetId && plan.edges.some((e) => e.id === targetId)) {
       return targetId;
     }
@@ -1080,6 +1145,113 @@ export function toMetricsSnapshot(
   const graphIndexEvent = trace.find((ev) => ev.step === "graph_index");
   const graph = response.graph ?? null;
   const beforeAfter = response.before_after ?? null;
+  const isAgentic = response.strategy === "agentic";
+
+  const agenticIterations = isAgentic
+    ? trace.length > 0
+      ? Math.max(0, ...trace.map((t) => t.iteration || 0))
+      : null
+    : null;
+  const agenticRetrievalAttempts = isAgentic
+    ? trace.filter((t) => t.step === "retrieve").length
+    : null;
+  const agenticRewriteCount = isAgentic
+    ? trace.filter((t) => t.step === "rewrite_query" && t.status === "retried").length
+    : null;
+  const agenticGuardrailStops = isAgentic
+    ? trace.filter(
+        (t) =>
+          t.step === "loop_guard" ||
+          t.step === "budget_guard" ||
+          (t.step === "rewrite_query" &&
+            (t.decision === "LOOP_DETECTED" || t.decision === "CALL_BUDGET")) ||
+          (t.step === "grade_evidence" && t.decision === "TIMEOUT_STOP")
+      ).length
+    : null;
+  const agenticErrorCount = isAgentic
+    ? trace.filter((t) => t.status === "error").length
+    : null;
+  const agenticExecutedNodesCount = isAgentic
+    ? trace.length > 0
+      ? new Set(trace.map((t) => t.node)).size
+      : null
+    : null;
+
+  const agenticDecisionSteps = new Set([
+    "analyze",
+    "select_strategy",
+    "grade_evidence",
+    "rewrite_query",
+  ]);
+  const agenticDecisionLatencySum = isAgentic
+    ? trace.reduce(
+        (sum, t) =>
+          agenticDecisionSteps.has(t.step) && typeof t.latency_ms === "number"
+            ? sum + t.latency_ms
+            : sum,
+        0
+      )
+    : 0;
+  const agenticDecisionLatencyMs =
+    isAgentic && agenticDecisionLatencySum > 0 ? agenticDecisionLatencySum : null;
+
+  let agenticSelectedStrategy: string | null = null;
+  let agenticLatestGradeScore: number | null = null;
+  let agenticTerminationReason: string | null = null;
+  const agenticDirectAnswer = isAgentic
+    ? trace.some((t) => t.step === "direct_answer")
+    : null;
+
+  if (isAgentic) {
+    for (let i = trace.length - 1; i >= 0; i -= 1) {
+      const t = trace[i];
+      if (t.step === "select_strategy" && t.decision) {
+        agenticSelectedStrategy = t.decision;
+        break;
+      }
+    }
+
+    for (let i = trace.length - 1; i >= 0; i -= 1) {
+      const t = trace[i];
+      if (
+        t.step === "grade_evidence" &&
+        typeof t.metadata?.score === "number" &&
+        Number.isFinite(t.metadata.score)
+      ) {
+        agenticLatestGradeScore = t.metadata.score;
+        break;
+      }
+    }
+
+    const abortDecisions = new Set([
+      "MAX_ITERATIONS",
+      "CALL_BUDGET",
+      "TIMEOUT_STOP",
+      "LOOP_DETECTED",
+      "STOP",
+    ]);
+    if (agenticDirectAnswer) {
+      agenticTerminationReason = "direct_no_retrieval";
+    } else {
+      for (let i = trace.length - 1; i >= 0; i -= 1) {
+        const d = trace[i].decision;
+        if (d && abortDecisions.has(d)) {
+          agenticTerminationReason = d;
+          break;
+        }
+      }
+      if (!agenticTerminationReason) {
+        if (trace.some((t) => t.step === "generate" && t.status === "completed")) {
+          agenticTerminationReason = "ANSWER";
+        } else if (
+          trace.some((t) => t.step === "error" || t.status === "error") ||
+          Boolean(response.error)
+        ) {
+          agenticTerminationReason = "ERROR";
+        }
+      }
+    }
+  }
   const rankChangesSummary = beforeAfter
     ? {
         promoted: beforeAfter.comparisons.filter((c) => c.status === "promoted").length,
@@ -1169,6 +1341,18 @@ export function toMetricsSnapshot(
         ? graphIndexEvent.latency_ms
         : null,
     graphCommunityCount: null,
+    agenticIterations,
+    agenticRetrievalAttempts,
+    agenticRewriteCount,
+    agenticGuardrailStops,
+    agenticErrorCount,
+    agenticExecutedNodesCount,
+    agenticDecisionLatencyMs,
+    agenticSelectedStrategy,
+    agenticLatestGradeScore,
+    agenticTerminationReason,
+    agenticDirectAnswer,
+    agenticToolCallCount: null,
   };
 }
 

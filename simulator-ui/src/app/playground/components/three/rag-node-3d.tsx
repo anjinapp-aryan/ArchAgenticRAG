@@ -106,9 +106,18 @@ export function RagNode3D({
   const isGraphDisabled = isGraphStage && node.metadata?.enabled === false;
   const isGraphOptional = isGraphStage && node.metadata?.optional === true;
 
+  const isAgenticStage = node.metadata?.isAgenticStage === true;
+  const isAgenticRouter = isAgenticStage && node.metadata?.isRouter === true;
+  const isAgenticGuard = isAgenticStage && node.metadata?.isGuardrail === true;
+  const isAgenticOptional = isAgenticStage && node.metadata?.optional === true;
+  const isAgenticActionHub =
+    isAgenticStage && node.metadata?.isActionHub === true;
+  const isAgenticDisabled = isAgenticStage && node.metadata?.enabled === false;
+
   const isSharedBiEncoder =
     !isModularNode &&
     !isGraphStage &&
+    !isAgenticStage &&
     node.category === "embedding" &&
     (node.id === "embedding_model" || node.lane === "shared");
 
@@ -118,7 +127,10 @@ export function RagNode3D({
   const isReranker = node.id === "reranker";
   const isRerankerEnabled = isReranker ? node.metadata?.enabled !== false : true;
   const isDisabledOptional =
-    (isReranker && !isRerankerEnabled) || isModularDisabled || isGraphDisabled;
+    (isReranker && !isRerankerEnabled) ||
+    isModularDisabled ||
+    isGraphDisabled ||
+    isAgenticDisabled;
   const isBm25Node = node.id === "bm25_retrieval";
   const isAdvancedQueryEmbed =
     node.id === "query_embedding" && node.lane === "semantic";
@@ -128,6 +140,18 @@ export function RagNode3D({
   const isRrfNode = node.id === "rrf_fusion";
 
   const baseColor = useMemo(() => {
+    if (isAgenticStage) {
+      if (isAgenticDisabled) return "#64748b";
+      if (node.id === "corpus_loader") return "#818cf8";
+      if (node.id === "analyze" || node.id === "grade_evidence") return "#f59e0b";
+      if (node.id === "direct_answer") return "#10b981";
+      if (node.id === "select_strategy") return "#a855f7";
+      if (node.id === "retrieve") return "#22d3ee";
+      if (node.id === "rewrite_query") return "#fb923c";
+      if (node.id === "loop_guard") return "#f43f5e";
+      if (node.id === "generate") return "#a855f7";
+      return getCategoryColor(node.category);
+    }
     if (isGraphStage) {
       if (isGraphDisabled) return "#64748b";
       if (node.id === "hybrid_backfill") return "#f472b6";
@@ -173,6 +197,8 @@ export function RagNode3D({
     }
     return getCategoryColor(node.category);
   }, [
+    isAgenticDisabled,
+    isAgenticStage,
     isDisabledOptional,
     isGraphDisabled,
     isGraphStage,
@@ -194,7 +220,7 @@ export function RagNode3D({
     if (executionSource !== "real" || isPassthrough) {
       return null;
     }
-    if (isModularDisabled || isGraphDisabled) {
+    if (isModularDisabled || isGraphDisabled || isAgenticDisabled) {
       if (node.status === "skipped" || node.status === "fallback") {
         return getStatusColor(node.status);
       }
@@ -206,6 +232,7 @@ export function RagNode3D({
     return isRunning ? "#22d3ee" : getStatusColor(node.status);
   }, [
     executionSource,
+    isAgenticDisabled,
     isDisabledOptional,
     isGraphDisabled,
     isModularDisabled,
@@ -316,6 +343,188 @@ export function RagNode3D({
   };
 
   const renderShape = () => {
+    // Agentic RAG specialized stage geometries (Naive/Advanced/Modular/Graph remain untouched).
+    if (isAgenticStage) {
+      if (isAgenticGuard) {
+        return (
+          <group>
+            {/* Guardrail core */}
+            <mesh castShadow receiveShadow>
+              <cylinderGeometry args={[0.72, 0.78, 0.66, 8]} />
+              <meshStandardMaterial
+                color="#230e17"
+                metalness={0.56}
+                roughness={0.28}
+                transparent={isDimmed}
+                opacity={bodyOpacity}
+              />
+            </mesh>
+            {/* Shield frame plates (front & back) */}
+            {[0.66, -0.66].map((shieldZ) => (
+              <group key={shieldZ} position={[0, 0.04, shieldZ]}>
+                <mesh castShadow>
+                  <boxGeometry args={[0.92, 0.78, 0.08]} />
+                  <meshStandardMaterial
+                    color="#1a0b12"
+                    metalness={0.52}
+                    roughness={0.3}
+                    transparent={isDimmed}
+                    opacity={bodyOpacity}
+                  />
+                </mesh>
+                <mesh position={[0, 0.36, 0]}>
+                  <boxGeometry args={[0.96, 0.06, 0.1]} />
+                  <meshStandardMaterial
+                    color={accentColor}
+                    emissive={accentColor}
+                    emissiveIntensity={Math.max(0.35, emissiveIntensity)}
+                  />
+                </mesh>
+                <mesh position={[0, -0.36, 0]}>
+                  <boxGeometry args={[0.74, 0.06, 0.1]} />
+                  <meshStandardMaterial
+                    color={accentColor}
+                    emissive={accentColor}
+                    emissiveIntensity={Math.max(0.28, emissiveIntensity * 0.85)}
+                  />
+                </mesh>
+              </group>
+            ))}
+            {/* Outer perimeter shield collar */}
+            <mesh position={[0, 0.36, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.78, 0.04, 10, 32]} />
+              <meshStandardMaterial
+                color={accentColor}
+                emissive={accentColor}
+                emissiveIntensity={Math.max(0.38, emissiveIntensity)}
+              />
+            </mesh>
+          </group>
+        );
+      }
+
+      if (node.id === "rewrite_query") {
+        return (
+          <group>
+            {/* Refiner core */}
+            <mesh castShadow receiveShadow>
+              <boxGeometry args={[1.36, 0.64, 0.98]} />
+              <meshStandardMaterial
+                color="#231409"
+                metalness={0.5}
+                roughness={0.32}
+                transparent={isDimmed}
+                opacity={bodyOpacity}
+              />
+            </mesh>
+            <mesh position={[0, 0.34, 0]}>
+              <boxGeometry args={[1.4, 0.055, 1.02]} />
+              <meshStandardMaterial
+                color={accentColor}
+                emissive={accentColor}
+                emissiveIntensity={Math.max(0.35, emissiveIntensity)}
+              />
+            </mesh>
+            {/* Tilted bounded retry loop ring */}
+            <mesh position={[0, 0.05, 0]} rotation={[Math.PI / 2.6, 0.25, 0]}>
+              <torusGeometry args={[0.94, 0.042, 12, 40]} />
+              <meshStandardMaterial
+                color={accentColor}
+                emissive={accentColor}
+                emissiveIntensity={Math.max(0.42, emissiveIntensity)}
+                roughness={0.2}
+              />
+            </mesh>
+          </group>
+        );
+      }
+
+      if (isAgenticRouter) {
+        return (
+          <group>
+            {/* Rotated diamond router plinth */}
+            <mesh castShadow receiveShadow rotation={[0, Math.PI / 4, 0]}>
+              <boxGeometry args={[1.14, 0.68, 1.14]} />
+              <meshStandardMaterial
+                color="#1f1708"
+                metalness={0.52}
+                roughness={0.28}
+                transparent={isDimmed}
+                opacity={bodyOpacity}
+              />
+            </mesh>
+            <mesh position={[0, 0.37, 0]} rotation={[0, Math.PI / 4, 0]}>
+              <boxGeometry args={[1.18, 0.06, 1.18]} />
+              <meshStandardMaterial
+                color={accentColor}
+                emissive={accentColor}
+                emissiveIntensity={Math.max(0.36, emissiveIntensity)}
+              />
+            </mesh>
+            {/* Elevated rotating diamond/octahedron router accent */}
+            <group ref={crystalRef} position={[0, 0.78, 0]}>
+              <mesh>
+                <octahedronGeometry args={[0.26, 0]} />
+                <meshStandardMaterial
+                  color={accentColor}
+                  emissive={accentColor}
+                  emissiveIntensity={Math.max(0.45, emissiveIntensity)}
+                  metalness={0.35}
+                  roughness={0.18}
+                />
+              </mesh>
+              <mesh>
+                <octahedronGeometry args={[0.35, 0]} />
+                <meshBasicMaterial
+                  color={accentColor}
+                  wireframe
+                  transparent
+                  opacity={isDimmed ? 0.2 : 0.48}
+                />
+              </mesh>
+            </group>
+          </group>
+        );
+      }
+
+      if (isAgenticActionHub) {
+        return (
+          <group>
+            {/* Strategy selector hub */}
+            <mesh castShadow receiveShadow>
+              <cylinderGeometry args={[0.74, 0.8, 0.68, 6]} />
+              <meshStandardMaterial
+                color="#170f2e"
+                metalness={0.54}
+                roughness={0.28}
+                transparent={isDimmed}
+                opacity={bodyOpacity}
+              />
+            </mesh>
+            <mesh position={[0, 0.36, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.76, 0.04, 10, 32]} />
+              <meshStandardMaterial
+                color={accentColor}
+                emissive={accentColor}
+                emissiveIntensity={Math.max(0.38, emissiveIntensity)}
+              />
+            </mesh>
+            {/* 3 fixed strategy action indicator bars (dense | mmr | hybrid_rrf) */}
+            {[-0.28, 0, 0.28].map((barX, idx) => (
+              <mesh key={idx} position={[barX, 0.04, 0.72]}>
+                <boxGeometry args={[0.14, 0.44, 0.08]} />
+                <meshStandardMaterial
+                  color={accentColor}
+                  emissive={accentColor}
+                  emissiveIntensity={Math.max(0.32, emissiveIntensity * 0.9)}
+                />
+              </mesh>
+            ))}
+          </group>
+        );
+      }
+    }
+
     // Advanced RAG specialized geometries (Naive RAG nodes continue straight into the switch below).
     if (isPassthrough) {
       return (
@@ -1335,13 +1544,28 @@ export function RagNode3D({
     answer: -0.84,
   };
 
+  const AGENTIC_LABEL_Y: Record<string, number> = {
+    corpus_loader: -0.84,
+    analyze: 1.48,
+    direct_answer: -0.84,
+    select_strategy: 1.32,
+    retrieve: 1.24,
+    grade_evidence: 1.48,
+    rewrite_query: 1.26,
+    loop_guard: -0.86,
+    generate: -0.82,
+  };
+
   const isAdvancedLabelNode =
     !isModularNode &&
     !isGraphStage &&
+    !isAgenticStage &&
     isAdvancedSpineOrLane &&
     node.id in ADVANCED_LABEL_Y;
   const effectiveLabelY =
-    isGraphStage && node.id in GRAPH_LABEL_Y
+    isAgenticStage && node.id in AGENTIC_LABEL_Y
+      ? AGENTIC_LABEL_Y[node.id]
+      : isGraphStage && node.id in GRAPH_LABEL_Y
       ? GRAPH_LABEL_Y[node.id]
       : isModularNode && node.id in MODULAR_LABEL_Y
       ? MODULAR_LABEL_Y[node.id]
@@ -1349,7 +1573,8 @@ export function RagNode3D({
       ? ADVANCED_LABEL_Y[node.id]
       : labelY;
 
-  const isCompactLabel = isAdvancedLabelNode || isModularNode || isGraphStage;
+  const isCompactLabel =
+    isAdvancedLabelNode || isModularNode || isGraphStage || isAgenticStage;
   const showInputPort =
     isModularNode &&
     node.id !== "corpus_loader" &&
@@ -1497,6 +1722,28 @@ export function RagNode3D({
         />
       </mesh>
 
+      {/* Optional stage dashed floor halo for Agentic conditional branches */}
+      {isAgenticOptional && (
+        <group position={[0, -0.57, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          {Array.from({ length: 12 }).map((_, idx) => {
+            const thetaStart = (idx / 12) * Math.PI * 2;
+            const thetaLength = ((Math.PI * 2) / 12) * 0.56;
+            return (
+              <mesh key={idx} raycast={() => {}}>
+                <ringGeometry
+                  args={[0.98, 1.04, 4, 1, thetaStart, thetaLength]}
+                />
+                <meshBasicMaterial
+                  color={accentColor}
+                  transparent
+                  opacity={isDimmed ? 0.18 : 0.5}
+                />
+              </mesh>
+            );
+          })}
+        </group>
+      )}
+
       {/* Offline-safe HTML label (no external CDN font downloads, fixed crisp screen size) */}
       <Html
         position={[0, effectiveLabelY, 0]}
@@ -1590,6 +1837,24 @@ export function RagNode3D({
                     OPT
                   </span>
                 )}
+                {isAgenticStage && isAgenticGuard && (
+                  <span className="rounded border border-rose-400/65 bg-rose-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-rose-200">
+                    GUARD
+                  </span>
+                )}
+                {isAgenticStage && !isAgenticGuard && isAgenticRouter && (
+                  <span className="rounded border border-amber-400/65 bg-amber-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-amber-200">
+                    ROUTER
+                  </span>
+                )}
+                {isAgenticStage &&
+                  !isAgenticGuard &&
+                  !isAgenticRouter &&
+                  isAgenticOptional && (
+                    <span className="rounded border border-violet-400/60 bg-violet-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-violet-200">
+                      OPTIONAL
+                    </span>
+                  )}
                 {executionSource === "demo" && isDemoActive ? (
                   <span className="rounded bg-purple-400 px-1 py-px text-[8.5px] font-bold text-slate-950">
                     DEMO

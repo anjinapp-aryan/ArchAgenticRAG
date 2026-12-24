@@ -50,6 +50,7 @@ import {
   getModularCompatibilityWarnings,
 } from "../helpers";
 import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
+import type { AgenticPlanConfig } from "../visualization/types";
 import { buildExecutionId, toMetricsSnapshot } from "../visualization/plans";
 import { AgentTracePanel } from "./agent-trace-panel";
 import { ArchitectureRenderer } from "./architecture-renderer";
@@ -203,6 +204,35 @@ export function PlaygroundWorkspace() {
         corpusMode,
       }),
     [modRetriever, modTransform, modReranker, modContext, advCandidateK, topK, corpusMode]
+  );
+
+  const agenticConfig = useMemo<AgenticPlanConfig | undefined>(
+    () =>
+      strategy === "agentic"
+        ? {
+            maxIterations: agentMaxIter,
+            maxLlmCalls: agentMaxCalls,
+            timeoutS,
+            topK: Number(topK),
+            corpusMode,
+            embeddingModel,
+            chunkMaxTokens: Number(chunkMaxTokens),
+            model: model || undefined,
+            provider: provider || undefined,
+          }
+        : undefined,
+    [
+      strategy,
+      agentMaxIter,
+      agentMaxCalls,
+      timeoutS,
+      topK,
+      corpusMode,
+      embeddingModel,
+      chunkMaxTokens,
+      model,
+      provider,
+    ]
   );
 
   useEffect(() => {
@@ -1073,6 +1103,11 @@ export function PlaygroundWorkspace() {
                       provider: provider || undefined,
                     }
                   : undefined
+              }
+              agenticConfig={agenticConfig}
+              query={result?.strategy === strategy ? result.query : query}
+              effectiveQueries={
+                result?.strategy === strategy ? result.effective_queries : []
               }
               graphPayload={
                 strategy === "graph" && result?.strategy === "graph"

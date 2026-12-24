@@ -178,11 +178,11 @@ test("bidirectional node selection mapping preserves selection across 2D and 3D"
   for (const [id3d, id2d] of Object.entries(NAIVE_3D_TO_2D_NODE_MAP)) {
     assert.equal(resolveSelectedNodeId(naive2d, id3d), id2d);
   }
-  // Direct identity on shared topologies (e.g., agentic)
+  // Dedicated Agentic 3D topology maps 2D IDs <-> backend node identifiers
   const agentic2d = buildVisualizationPlan("agentic", { rendererMode: "2d" });
   const agentic3d = buildVisualizationPlan("agentic", { rendererMode: "3d" });
-  assert.equal(resolveSelectedNodeId(agentic3d, "grade"), "grade");
-  assert.equal(resolveSelectedNodeId(agentic2d, "grade"), "grade");
+  assert.equal(resolveSelectedNodeId(agentic3d, "grade"), "grade_evidence");
+  assert.equal(resolveSelectedNodeId(agentic2d, "grade_evidence"), "grade");
   // Unknown node ID returns null safely
   assert.equal(resolveSelectedNodeId(naive3d, "nonexistent"), null);
   assert.equal(resolveSelectedNodeId(naive3d, null), null);
@@ -202,8 +202,15 @@ test("bidirectional edge selection mapping preserves edge selection across 2D an
   }
   const agentic2d = buildVisualizationPlan("agentic", { rendererMode: "2d" });
   const agentic3d = buildVisualizationPlan("agentic", { rendererMode: "3d" });
-  const sharedEdgeId = agentic2d.edges[0].id;
-  assert.equal(resolveSelectedEdgeId(agentic3d, sharedEdgeId), sharedEdgeId);
+  const firstAgenticEdgeId = agentic2d.edges[0].id;
+  assert.equal(
+    resolveSelectedEdgeId(agentic3d, firstAgenticEdgeId),
+    "analyze->direct_answer"
+  );
+  assert.equal(
+    resolveSelectedEdgeId(agentic2d, "analyze->direct_answer"),
+    firstAgenticEdgeId
+  );
   assert.equal(resolveSelectedEdgeId(naive3d, "missing-edge"), null);
   assert.equal(resolveSelectedEdgeId(naive3d, null), null);
 });

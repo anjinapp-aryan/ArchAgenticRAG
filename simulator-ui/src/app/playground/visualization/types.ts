@@ -30,7 +30,13 @@ export type EdgeSemanticRole =
   | "bypass-rerank"
   | "graph-index"
   | "graph-traverse"
-  | "graph-backfill";
+  | "graph-backfill"
+  | "route-direct"
+  | "route-retrieve"
+  | "strategy-dispatch"
+  | "evidence-grade"
+  | "rewrite-loop"
+  | "guardrail-stop";
 
 export type NodeCategory =
   | "source"
@@ -198,6 +204,31 @@ export interface ExecutionMetricsSnapshot {
   graphTraversedEdgesCount?: number | null;
   graphIndexLatencyMs?: number | null;
   graphCommunityCount?: number | null;
+  /** Agentic RAG real & honestly-unavailable metrics (null means unavailable from backend). */
+  agenticIterations?: number | null;
+  agenticRetrievalAttempts?: number | null;
+  agenticRewriteCount?: number | null;
+  agenticGuardrailStops?: number | null;
+  agenticErrorCount?: number | null;
+  agenticExecutedNodesCount?: number | null;
+  agenticDecisionLatencyMs?: number | null;
+  agenticSelectedStrategy?: string | null;
+  agenticLatestGradeScore?: number | null;
+  agenticTerminationReason?: string | null;
+  agenticDirectAnswer?: boolean | null;
+  agenticToolCallCount?: number | null;
+}
+
+export interface AgenticPlanConfig {
+  maxIterations?: number;
+  maxLlmCalls?: number;
+  timeoutS?: number;
+  topK?: number;
+  corpusMode?: string;
+  embeddingModel?: string;
+  chunkMaxTokens?: number;
+  model?: string;
+  provider?: string;
 }
 
 export interface GraphPlanConfig {
@@ -237,11 +268,13 @@ export interface VisualizationPlan {
     | "naive-3d"
     | "advanced-3d"
     | "modular-3d"
-    | "graph-3d";
+    | "graph-3d"
+    | "agentic-3d";
   executionSource?: ExecutionSource;
   advancedConfig?: AdvancedPlanConfig;
   modularConfig?: ModularPlanConfig;
   graphConfig?: GraphPlanConfig;
+  agenticConfig?: AgenticPlanConfig;
 }
 
 export interface VisualizationState {

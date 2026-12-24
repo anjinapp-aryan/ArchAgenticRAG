@@ -98,6 +98,7 @@ const DEMO_SUPPORTED_STRATEGIES = new Set<StrategyId>([
   "advanced",
   "modular",
   "graph",
+  "agentic",
 ]);
 
 export const useVisualizationStore = create<VisualizationStore>((set) => ({
@@ -230,7 +231,19 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         (state.metrics?.graphTraversedNodesCount ?? null) === (metrics?.graphTraversedNodesCount ?? null) &&
         (state.metrics?.graphTraversedEdgesCount ?? null) === (metrics?.graphTraversedEdgesCount ?? null) &&
         (state.metrics?.graphIndexLatencyMs ?? null) === (metrics?.graphIndexLatencyMs ?? null) &&
-        (state.metrics?.graphCommunityCount ?? null) === (metrics?.graphCommunityCount ?? null);
+        (state.metrics?.graphCommunityCount ?? null) === (metrics?.graphCommunityCount ?? null) &&
+        (state.metrics?.agenticIterations ?? null) === (metrics?.agenticIterations ?? null) &&
+        (state.metrics?.agenticRetrievalAttempts ?? null) === (metrics?.agenticRetrievalAttempts ?? null) &&
+        (state.metrics?.agenticRewriteCount ?? null) === (metrics?.agenticRewriteCount ?? null) &&
+        (state.metrics?.agenticGuardrailStops ?? null) === (metrics?.agenticGuardrailStops ?? null) &&
+        (state.metrics?.agenticErrorCount ?? null) === (metrics?.agenticErrorCount ?? null) &&
+        (state.metrics?.agenticExecutedNodesCount ?? null) === (metrics?.agenticExecutedNodesCount ?? null) &&
+        (state.metrics?.agenticDecisionLatencyMs ?? null) === (metrics?.agenticDecisionLatencyMs ?? null) &&
+        (state.metrics?.agenticSelectedStrategy ?? null) === (metrics?.agenticSelectedStrategy ?? null) &&
+        (state.metrics?.agenticLatestGradeScore ?? null) === (metrics?.agenticLatestGradeScore ?? null) &&
+        (state.metrics?.agenticTerminationReason ?? null) === (metrics?.agenticTerminationReason ?? null) &&
+        (state.metrics?.agenticDirectAnswer ?? null) === (metrics?.agenticDirectAnswer ?? null) &&
+        (state.metrics?.agenticToolCallCount ?? null) === (metrics?.agenticToolCallCount ?? null);
       const sameEvents =
         state.events.length === events.length &&
         state.events.every((prev, i) => {
