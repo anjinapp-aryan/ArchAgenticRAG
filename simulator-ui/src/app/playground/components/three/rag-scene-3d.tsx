@@ -2,12 +2,16 @@
 
 import { useEffect, useMemo } from "react";
 import { useThree } from "@react-three/fiber";
+import type { GraphPayload } from "../../types";
 import type {
   CameraPreset,
   ExecutionSource,
+  GraphFilterState,
+  GraphSelection,
   Vec3,
   VisualizationPlan,
 } from "../../visualization/types";
+import type { GraphDemoPhase } from "../../visualization/graph-rag-3d";
 import {
   getConnectedEdgeIds,
   getNeighborNodeIds,
@@ -15,6 +19,8 @@ import {
 import { NaiveRagLaneGuides } from "./naive-rag-lane-guides";
 import { AdvancedRagLaneGuides } from "./advanced-rag-lane-guides";
 import { ModularRagLaneGuides } from "./modular-rag-lane-guides";
+import { GraphRagLaneGuides } from "./graph-rag-lane-guides";
+import { GraphRagKnowledgeGraph3d } from "./graph-rag-knowledge-graph-3d";
 import { RagNode3D } from "./rag-node-3d";
 import { RagEdge3D } from "./rag-edge-3d";
 import { SceneCameraRig } from "./scene-camera-rig";
@@ -29,6 +35,11 @@ interface RagScene3DProps {
   executionSource?: ExecutionSource;
   demoActiveNodeIds?: string[];
   demoActiveEdgeIds?: string[];
+  graphPayload?: GraphPayload | null;
+  demoGraphPhase?: GraphDemoPhase;
+  graphSelection?: GraphSelection | null;
+  hoveredGraphEntityId?: string | null;
+  graphFilters?: GraphFilterState;
   initialCameraPreset: CameraPreset;
   targetCameraPreset: CameraPreset;
   transitionCounter: number;
@@ -36,6 +47,9 @@ interface RagScene3DProps {
   onSelectEdge: (edgeId: string) => void;
   onHoverNode: (nodeId: string | null) => void;
   onHoverEnd?: (nodeId: string) => void;
+  onSelectGraphEntity?: (id: string) => void;
+  onSelectGraphEdge?: (key: string) => void;
+  onHoverGraphEntity?: (id: string | null) => void;
   onDeselect: () => void;
   onCameraChange: (preset: CameraPreset) => void;
   onContextLost: (reason: string) => void;
@@ -52,6 +66,11 @@ export function RagScene3D({
   executionSource = "static",
   demoActiveNodeIds = [],
   demoActiveEdgeIds = [],
+  graphPayload = null,
+  demoGraphPhase = "all",
+  graphSelection = null,
+  hoveredGraphEntityId = null,
+  graphFilters = { search: "", entityType: "ALL", traversedOnly: false },
   initialCameraPreset,
   targetCameraPreset,
   transitionCounter,
@@ -59,6 +78,9 @@ export function RagScene3D({
   onSelectEdge,
   onHoverNode,
   onHoverEnd,
+  onSelectGraphEntity,
+  onSelectGraphEdge,
+  onHoverGraphEntity,
   onDeselect,
   onCameraChange,
   onContextLost,
@@ -164,6 +186,14 @@ export function RagScene3D({
           distance={26}
         />
       )}
+      {plan.source === "graph-3d" && (
+        <pointLight
+          position={[1.5, 6.8, 0]}
+          intensity={0.55}
+          color="#a855f7"
+          distance={28}
+        />
+      )}
 
       {/* Subtle spatial reference plane & click-to-deselect floor */}
       <gridHelper args={[52, 52, "#1e3a5f", "#0f1f38"]} position={[0, -0.62, 0]} />
@@ -200,6 +230,28 @@ export function RagScene3D({
         />
       )}
 
+      {/* Graph RAG architectural floor bands & central Knowledge Graph 3D arena */}
+      {plan.source === "graph-3d" && (
+        <>
+          <GraphRagLaneGuides
+            nodes={plan.nodes}
+            graphConfig={plan.graphConfig}
+          />
+          <GraphRagKnowledgeGraph3d
+            graph={graphPayload}
+            executionSource={executionSource}
+            isRunning={isRunning}
+            demoGraphPhase={demoGraphPhase}
+            selection={graphSelection}
+            hoveredEntityId={hoveredGraphEntityId}
+            filters={graphFilters}
+            onSelectEntity={(id) => onSelectGraphEntity?.(id)}
+            onSelectEdge={(key) => onSelectGraphEdge?.(key)}
+            onHoverEntity={(id) => onHoverGraphEntity?.(id)}
+          />
+        </>
+      )}
+
       {/* Directional edges */}
       {plan.edges.map((edge) => {
         const sourcePos = positionById[edge.source];
@@ -227,7 +279,9 @@ export function RagScene3D({
             executionSource={executionSource}
             isDemoActive={isDemoActive}
             hideUnfocusedLabel={
-              plan.source === "advanced-3d" || plan.source === "modular-3d"
+              plan.source === "advanced-3d" ||
+              plan.source === "modular-3d" ||
+              plan.source === "graph-3d"
             }
             onSelect={onSelectEdge}
           />

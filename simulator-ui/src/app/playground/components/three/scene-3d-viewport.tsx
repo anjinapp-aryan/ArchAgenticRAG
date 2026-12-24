@@ -9,18 +9,24 @@ import {
   Box,
   ChevronLeft,
   ChevronRight,
+  Crosshair,
   Info,
   Maximize2,
+  Network,
   Pause,
   Play,
   RotateCcw,
+  Search,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { GraphPayload } from "../../types";
 import type {
   CameraPreset,
   ExecutionMetricsSnapshot,
   ExecutionSource,
+  GraphFilterState,
+  GraphSelection,
   LaneId,
   PlaybackState,
   VisualizationPlan,
@@ -28,11 +34,19 @@ import type {
 import {
   ADVANCED_RAG_CAMERA_PRESETS,
   buildAdvancedDemoSteps,
+  buildGraphDemoSteps,
   buildModularDemoSteps,
+  colorForGraphEntityType,
   computeDefaultCameraPreset,
+  computeDeterministicGraphLayout3d,
+  DEMO_GRAPH_PAYLOAD,
   detectWebGLSupport,
+  filterGraphElements,
   getCategoryColor,
+  getGraphEdgeKey,
   getStatusColor,
+  GRAPH_KG_ARENA_CENTER,
+  GRAPH_RAG_CAMERA_PRESETS,
   JINA_RERANKER_MODEL_ID,
   LANE_COLORS,
   LANE_LABELS,
@@ -41,7 +55,12 @@ import {
   MODULAR_RAG_CAMERA_PRESETS,
   NAIVE_RAG_CAMERA_PRESETS,
   NAIVE_RAG_DEMO_STEPS,
+  normalizeGraphConfig,
   normalizeModularConfig,
+  parseDocIdsFromChunkIds,
+  STATIC_GRAPH_PREVIEW_PAYLOAD,
+  type GraphDemoPhase,
+  type GraphDemoStep,
 } from "../../visualization/plans";
 import { RagScene3D } from "./rag-scene-3d";
 import { Scene3DErrorBoundary } from "./scene-3d-error-boundary";
@@ -49,11 +68,13 @@ import { Scene3DErrorBoundary } from "./scene-3d-error-boundary";
 type NaiveCameraPresetKey = keyof typeof NAIVE_RAG_CAMERA_PRESETS;
 type AdvancedCameraPresetKey = keyof typeof ADVANCED_RAG_CAMERA_PRESETS;
 type ModularCameraPresetKey = keyof typeof MODULAR_RAG_CAMERA_PRESETS;
+type GraphCameraPresetKey = keyof typeof GRAPH_RAG_CAMERA_PRESETS;
 type ModularModuleGroupKey = keyof typeof MODULAR_BAY_LABELS;
 type CameraPresetKey =
   | NaiveCameraPresetKey
   | AdvancedCameraPresetKey
-  | ModularCameraPresetKey;
+  | ModularCameraPresetKey
+  | GraphCameraPresetKey;
 
 const MODULAR_COMPAT_WARNING_NODE_IDS = new Set([
   "query_transform",
@@ -171,6 +192,19 @@ const MODULAR_LEGEND_ITEMS: { group: ModularModuleGroupKey; label: string }[] = 
   { group: "context_generation", label: "Context/Gen" },
 ];
 
+const GRAPH_CAMERA_PRESET_ITEMS: {
+  key: GraphCameraPresetKey;
+  label: string;
+  ariaLabel: string;
+}[] = [
+  { key: "full", label: "Full Graph", ariaLabel: "Focus full Graph RAG architecture" },
+  { key: "graph", label: "Knowledge Graph", ariaLabel: "Focus central Knowledge Graph arena" },
+  { key: "construction", label: "Graph Construction", ariaLabel: "Focus offline graph construction lane" },
+  { key: "extraction", label: "Entity & Relation", ariaLabel: "Focus entity and relation extraction stage" },
+  { key: "retrieval", label: "Query Retrieval", ariaLabel: "Focus online query retrieval lane" },
+  { key: "contextGen", label: "Context & Gen", ariaLabel: "Focus context assembly and generation" },
+];
+
 interface Scene3DViewportProps {
   plan: VisualizationPlan;
   selectedNodeId: string | null;
@@ -188,6 +222,11 @@ interface Scene3DViewportProps {
   isDemoPlaying?: boolean;
   demoActiveNodeIds?: string[];
   demoActiveEdgeIds?: string[];
+  graphPayload?: GraphPayload | null;
+  demoGraphPhase?: GraphDemoPhase;
+  graphSelection?: GraphSelection | null;
+  hoveredGraphEntityId?: string | null;
+  graphFilters?: GraphFilterState;
   onSetExecutionSource?: (source: ExecutionSource) => void;
   onStepDemo?: (delta: number) => void;
   onToggleDemoPlay?: () => void;
@@ -195,6 +234,11 @@ interface Scene3DViewportProps {
   onSelectEdge: (edgeId: string) => void;
   onHoverNode: (nodeId: string | null) => void;
   onHoverEnd?: (nodeId: string) => void;
+  onSelectGraphEntity?: (id: string) => void;
+  onSelectGraphEdge?: (key: string) => void;
+  onHoverGraphEntity?: (id: string | null) => void;
+  onSetGraphFilters?: (patch: Partial<GraphFilterState>) => void;
+  onResetGraphFilters?: () => void;
   onDeselect: () => void;
   onCameraChange: (preset: CameraPreset) => void;
   onFallbackTo2D: (reason?: string) => void;
@@ -218,6 +262,11 @@ export function Scene3DViewport({
   isDemoPlaying = false,
   demoActiveNodeIds = [],
   demoActiveEdgeIds = [],
+  graphPayload = null,
+  demoGraphPhase = "all",
+  graphSelection = null,
+  hoveredGraphEntityId = null,
+  graphFilters = { search: "", entityType: "ALL", traversedOnly: false },
   onSetExecutionSource,
   onStepDemo,
   onToggleDemoPlay,
@@ -225,6 +274,11 @@ export function Scene3DViewport({
   onSelectEdge,
   onHoverNode,
   onHoverEnd,
+  onSelectGraphEntity,
+  onSelectGraphEdge,
+  onHoverGraphEntity,
+  onSetGraphFilters,
+  onResetGraphFilters,
   onDeselect,
   onCameraChange,
   onFallbackTo2D,
@@ -233,12 +287,35 @@ export function Scene3DViewport({
   const isNaive3d = plan.source === "naive-3d";
   const isAdvanced3d = plan.source === "advanced-3d";
   const isModular3d = plan.source === "modular-3d";
-  const isDemoCapable = isNaive3d || isAdvanced3d || isModular3d;
+  const isGraph3d = plan.source === "graph-3d";
+  const isDemoCapable = isNaive3d || isAdvanced3d || isModular3d || isGraph3d;
   const advancedRerankerEnabled = plan.advancedConfig?.useReranker ?? true;
   const normalizedModularConfig = useMemo(
     () => (isModular3d ? normalizeModularConfig(plan.modularConfig) : null),
     [isModular3d, plan.modularConfig]
   );
+  const normalizedGraphConfig = useMemo(
+    () => (isGraph3d ? normalizeGraphConfig(plan.graphConfig) : null),
+    [isGraph3d, plan.graphConfig]
+  );
+
+  const effectiveGraphPayload = useMemo(() => {
+    if (!isGraph3d) return null;
+    if (executionSource === "real") return graphPayload;
+    if (executionSource === "demo") return DEMO_GRAPH_PAYLOAD;
+    return STATIC_GRAPH_PREVIEW_PAYLOAD;
+  }, [isGraph3d, executionSource, graphPayload]);
+
+  const graphFilterResult = useMemo(() => {
+    if (!effectiveGraphPayload) {
+      return {
+        visibleNodeIds: new Set<string>(),
+        visibleEdgeKeys: new Set<string>(),
+        presentTypes: [] as string[],
+      };
+    }
+    return filterGraphElements(effectiveGraphPayload, graphFilters);
+  }, [effectiveGraphPayload, graphFilters]);
 
   const defaultCameraPreset = useMemo(
     () =>
@@ -248,8 +325,10 @@ export function Scene3DViewport({
         ? ADVANCED_RAG_CAMERA_PRESETS.full
         : isModular3d
         ? MODULAR_RAG_CAMERA_PRESETS.full
+        : isGraph3d
+        ? GRAPH_RAG_CAMERA_PRESETS.full
         : computeDefaultCameraPreset(plan.nodes),
-    [isNaive3d, isAdvanced3d, isModular3d, plan.nodes]
+    [isNaive3d, isAdvanced3d, isModular3d, isGraph3d, plan.nodes]
   );
 
   const [webglStatus, setWebglStatus] = useState<{
@@ -269,6 +348,8 @@ export function Scene3DViewport({
         ? ADVANCED_RAG_CAMERA_PRESETS.full
         : isModular3d
         ? MODULAR_RAG_CAMERA_PRESETS.full
+        : isGraph3d
+        ? GRAPH_RAG_CAMERA_PRESETS.full
         : computeDefaultCameraPreset(plan.nodes)
   );
 
@@ -285,7 +366,7 @@ export function Scene3DViewport({
     setActivePresetKey(isDemoCapable ? (savedCameraPreset ? null : "full") : null);
     // Only reset preset pill highlight when switching architecture topology.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan.architectureId, isNaive3d, isAdvanced3d, isModular3d]);
+  }, [plan.architectureId, isNaive3d, isAdvanced3d, isModular3d, isGraph3d]);
 
   // Capture initial preset cleanly per architecture without re-reading on drag-end.
   const initialCameraPreset = useMemo(
@@ -326,11 +407,20 @@ export function Scene3DViewport({
   );
 
   const demoSteps = useMemo(() => {
+    if (isGraph3d) return buildGraphDemoSteps(plan.graphConfig);
     if (isModular3d) return buildModularDemoSteps(plan.modularConfig);
     if (isAdvanced3d) return buildAdvancedDemoSteps(plan.advancedConfig);
     if (isNaive3d) return NAIVE_RAG_DEMO_STEPS;
     return [];
-  }, [isModular3d, isAdvanced3d, isNaive3d, plan.modularConfig, plan.advancedConfig]);
+  }, [
+    isGraph3d,
+    isModular3d,
+    isAdvanced3d,
+    isNaive3d,
+    plan.graphConfig,
+    plan.modularConfig,
+    plan.advancedConfig,
+  ]);
 
   const activeDemoStep = useMemo(() => {
     if (executionSource !== "demo" || !isDemoCapable || demoSteps.length === 0) {
@@ -340,6 +430,53 @@ export function Scene3DViewport({
     const idx = demoStepIndex >= 0 && demoStepIndex < total ? demoStepIndex : 0;
     return { idx, total, step: demoSteps[idx] };
   }, [executionSource, isDemoCapable, demoSteps, demoStepIndex]);
+
+  const effectiveDemoGraphPhase: GraphDemoPhase =
+    isGraph3d && executionSource === "demo" && activeDemoStep
+      ? ((activeDemoStep.step as GraphDemoStep).graphPhase ?? "all")
+      : demoGraphPhase;
+
+  const selectedGraphEntity = useMemo(() => {
+    if (!isGraph3d || !effectiveGraphPayload || graphSelection?.kind !== "entity") {
+      return null;
+    }
+    return effectiveGraphPayload.nodes.find((n) => n.id === graphSelection.id) ?? null;
+  }, [isGraph3d, effectiveGraphPayload, graphSelection]);
+
+  const selectedGraphEdge = useMemo(() => {
+    if (!isGraph3d || !effectiveGraphPayload || graphSelection?.kind !== "edge") {
+      return null;
+    }
+    return (
+      effectiveGraphPayload.edges.find(
+        (e) => getGraphEdgeKey(e) === graphSelection.key
+      ) ?? null
+    );
+  }, [isGraph3d, effectiveGraphPayload, graphSelection]);
+
+  const graphNodeLabelById = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (effectiveGraphPayload) {
+      for (const n of effectiveGraphPayload.nodes) {
+        map[n.id] = n.label;
+      }
+    }
+    return map;
+  }, [effectiveGraphPayload]);
+
+  const selectedGraphEntityEdges = useMemo(() => {
+    if (!selectedGraphEntity || !effectiveGraphPayload) {
+      return { incoming: [], outgoing: [] };
+    }
+    return {
+      incoming: effectiveGraphPayload.edges.filter(
+        (e) => e.target === selectedGraphEntity.id
+      ),
+      outgoing: effectiveGraphPayload.edges.filter(
+        (e) => e.source === selectedGraphEntity.id
+      ),
+    };
+  }, [selectedGraphEntity, effectiveGraphPayload]);
 
   const nodeLabelById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -356,7 +493,9 @@ export function Scene3DViewport({
   }, []);
 
   const handleApplyCameraPreset = (key: CameraPresetKey) => {
-    const preset = isModular3d
+    const preset = isGraph3d
+      ? GRAPH_RAG_CAMERA_PRESETS[key as GraphCameraPresetKey]
+      : isModular3d
       ? MODULAR_RAG_CAMERA_PRESETS[key as ModularCameraPresetKey]
       : isAdvanced3d
       ? ADVANCED_RAG_CAMERA_PRESETS[key as AdvancedCameraPresetKey]
@@ -367,6 +506,25 @@ export function Scene3DViewport({
     setTransitionCounter((prev) => prev + 1);
   };
 
+  const handleFocusGraphEntity = useCallback(
+    (entityId: string) => {
+      if (!effectiveGraphPayload) return;
+      const layout = computeDeterministicGraphLayout3d(
+        effectiveGraphPayload,
+        GRAPH_KG_ARENA_CENTER
+      );
+      const pos = layout.positions[entityId];
+      if (!pos) return;
+      setActivePresetKey(null);
+      setTargetCameraPreset({
+        position: [pos[0] + 2.2, pos[1] + 2.6, pos[2] + 3.6],
+        target: [pos[0], pos[1], pos[2]],
+      });
+      setTransitionCounter((prev) => prev + 1);
+    },
+    [effectiveGraphPayload]
+  );
+
   const handleResetCamera = () => {
     setActivePresetKey(isDemoCapable ? "full" : null);
     setTargetCameraPreset(defaultCameraPreset);
@@ -374,6 +532,10 @@ export function Scene3DViewport({
   };
 
   const handleFitScene = () => {
+    if (selectedGraphEntity) {
+      handleFocusGraphEntity(selectedGraphEntity.id);
+      return;
+    }
     if (selectedNode) {
       setActivePresetKey(null);
       setTargetCameraPreset(computeDefaultCameraPreset([selectedNode]));
@@ -608,6 +770,28 @@ export function Scene3DViewport({
                   </span>
                 </>
               )}
+              {isGraph3d && normalizedGraphConfig && (
+                <>
+                  <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-300">
+                    KG + 10 Stages
+                  </span>
+                  <span className="rounded-full border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-300">
+                    Extractor: {normalizedGraphConfig.extractor}
+                  </span>
+                  <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
+                    Hops: {normalizedGraphConfig.hops}
+                  </span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                      normalizedGraphConfig.hybridBackfill
+                        ? "border-pink-500/50 bg-pink-500/15 text-pink-300"
+                        : "border-slate-600/70 bg-slate-800/80 text-slate-300"
+                    }`}
+                  >
+                    Backfill: {normalizedGraphConfig.hybridBackfill ? "ON" : "OFF"}
+                  </span>
+                </>
+              )}
               {executionSource === "static" && (
                 <span
                   data-testid="execution-source-badge"
@@ -792,6 +976,30 @@ export function Scene3DViewport({
                   ))}
                 </div>
               )}
+              {isGraph3d && (
+                <div
+                  role="group"
+                  aria-label="Graph RAG camera focus presets"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-md border border-slate-800 bg-slate-900/70 p-0.5"
+                >
+                  {GRAPH_CAMERA_PRESET_ITEMS.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      aria-pressed={activePresetKey === item.key}
+                      aria-label={item.ariaLabel}
+                      onClick={() => handleApplyCameraPreset(item.key)}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                        activePresetKey === item.key
+                          ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-inset ring-cyan-500/40"
+                          : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -802,13 +1010,19 @@ export function Scene3DViewport({
                 onClick={handleFitScene}
                 className="h-7 border-slate-700 bg-slate-900/80 px-2.5 text-[11px] text-slate-200 hover:bg-slate-800 hover:text-white"
                 aria-label={
-                  selectedNode
+                  selectedGraphEntity
+                    ? `Focus camera on ${selectedGraphEntity.label}`
+                    : selectedNode
                     ? `Focus camera on ${selectedNode.label}`
                     : "Fit scene to viewport"
                 }
               >
                 <Maximize2 className="mr-1 h-3 w-3" />
-                {selectedNode ? "Focus Node" : "Fit Scene"}
+                {selectedGraphEntity
+                  ? "Focus Entity"
+                  : selectedNode
+                  ? "Focus Node"
+                  : "Fit Scene"}
               </Button>
               <Button
                 type="button"
@@ -823,6 +1037,84 @@ export function Scene3DViewport({
               </Button>
             </div>
           </div>
+
+          {/* Non-destructive Knowledge Graph Filter Bar (only for Graph RAG 3D) */}
+          {isGraph3d && (
+            <div
+              role="region"
+              aria-label="Knowledge graph filters"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5 text-[11px]"
+            >
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+                <div className="relative flex-1 min-w-[160px] max-w-[260px]">
+                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={graphFilters.search}
+                    onChange={(e) =>
+                      onSetGraphFilters?.({ search: e.target.value })
+                    }
+                    placeholder="Filter entities, IDs, chunks..."
+                    aria-label="Filter knowledge graph entities"
+                    className="h-6 w-full rounded border border-slate-700/80 bg-slate-950/90 pl-6 pr-2 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  value={graphFilters.entityType}
+                  onChange={(e) =>
+                    onSetGraphFilters?.({ entityType: e.target.value })
+                  }
+                  aria-label="Filter by entity type"
+                  className="h-6 rounded border border-slate-700/80 bg-slate-950/90 px-2 text-[11px] text-slate-200 focus:border-cyan-400 focus:outline-none"
+                >
+                  <option value="ALL">All Types</option>
+                  {graphFilterResult.presentTypes.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  aria-pressed={graphFilters.traversedOnly}
+                  onClick={() =>
+                    onSetGraphFilters?.({
+                      traversedOnly: !graphFilters.traversedOnly,
+                    })
+                  }
+                  className={`h-6 rounded border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    graphFilters.traversedOnly
+                      ? "border-sky-400/70 bg-sky-500/20 text-sky-200"
+                      : "border-slate-700/80 bg-slate-950/80 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  Traversed Only
+                </button>
+
+                {(graphFilters.search.trim() !== "" ||
+                  graphFilters.entityType !== "ALL" ||
+                  graphFilters.traversedOnly) && (
+                  <button
+                    type="button"
+                    onClick={() => onResetGraphFilters?.()}
+                    className="h-6 rounded border border-slate-700/80 bg-slate-900 px-2 text-[11px] text-slate-300 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
+                <span>
+                  {effectiveGraphPayload
+                    ? `${graphFilterResult.visibleNodeIds.size}/${effectiveGraphPayload.nodes.length} entities · ${graphFilterResult.visibleEdgeKeys.size}/${effectiveGraphPayload.edges.length} edges`
+                    : "Awaiting backend graph"}
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* Inline Demo Step Strip (only visible when Demo mode is active) */}
           {activeDemoStep && (
@@ -933,6 +1225,11 @@ export function Scene3DViewport({
                   executionSource={executionSource}
                   demoActiveNodeIds={demoActiveNodeIds}
                   demoActiveEdgeIds={demoActiveEdgeIds}
+                  graphPayload={effectiveGraphPayload}
+                  demoGraphPhase={effectiveDemoGraphPhase}
+                  graphSelection={graphSelection}
+                  hoveredGraphEntityId={hoveredGraphEntityId}
+                  graphFilters={graphFilters}
                   initialCameraPreset={initialCameraPreset}
                   targetCameraPreset={targetCameraPreset}
                   transitionCounter={transitionCounter}
@@ -940,6 +1237,9 @@ export function Scene3DViewport({
                   onSelectEdge={onSelectEdge}
                   onHoverNode={onHoverNode}
                   onHoverEnd={onHoverEnd}
+                  onSelectGraphEntity={onSelectGraphEntity}
+                  onSelectGraphEdge={onSelectGraphEdge}
+                  onHoverGraphEntity={onHoverGraphEntity}
                   onDeselect={onDeselect}
                   onCameraChange={onCameraChange}
                   onContextLost={handleContextLost}
@@ -968,7 +1268,66 @@ export function Scene3DViewport({
             {/* Subtle legend & camera hint */}
             <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 text-[10px]">
               <div className="flex flex-wrap items-center gap-2.5 rounded-md border border-slate-800/80 bg-slate-950/80 px-2.5 py-1 text-slate-300 backdrop-blur-sm">
-                {isModular3d ? (
+                {isGraph3d ? (
+                  <>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#10b981" }}
+                      />
+                      Matched Seed
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#38bdf8" }}
+                      />
+                      Traversed
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#818cf8" }}
+                      />
+                      Offline KG
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#22d3ee" }}
+                      />
+                      Online Query
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#6366f1" }}
+                      />
+                      Doc
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#0ea5e9" }}
+                      />
+                      Spec
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#a855f7" }}
+                      />
+                      Symbol
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "#f59e0b" }}
+                      />
+                      Concept
+                    </span>
+                  </>
+                ) : isModular3d ? (
                   <>
                     {MODULAR_LEGEND_ITEMS.map((item) => (
                       <span key={item.group} className="inline-flex items-center gap-1">
@@ -1065,9 +1424,16 @@ export function Scene3DViewport({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  Component Inspector
+                  {selectedGraphEntity
+                    ? "Entity Inspector"
+                    : selectedGraphEdge
+                    ? "Relationship Inspector"
+                    : "Component Inspector"}
                 </span>
-                {(selectedNode || selectedEdge) && (
+                {(selectedNode ||
+                  selectedEdge ||
+                  selectedGraphEntity ||
+                  selectedGraphEdge) && (
                   <button
                     type="button"
                     onClick={onDeselect}
@@ -1460,6 +1826,379 @@ export function Scene3DViewport({
                         </tr>
                       </tbody>
                     </table>
+                  </div>
+                </div>
+              ) : selectedGraphEntity ? (() => {
+                const entityColor = colorForGraphEntityType(selectedGraphEntity.type);
+                const sourceDocs = parseDocIdsFromChunkIds(selectedGraphEntity.chunk_ids);
+                const relevance = selectedGraphEntity.matched
+                  ? {
+                      label: "Matched Seed",
+                      cls: "border-emerald-500/50 bg-emerald-500/15 text-emerald-300",
+                    }
+                  : selectedGraphEntity.traversed
+                  ? {
+                      label: "K-Hop Neighbor",
+                      cls: "border-sky-500/50 bg-sky-500/15 text-sky-300",
+                    }
+                  : {
+                      label: "Context Entity",
+                      cls: "border-slate-600/70 bg-slate-800/80 text-slate-300",
+                    };
+
+                return (
+                  <div className="space-y-3" data-testid="graph-entity-inspector">
+                    <div className="space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: entityColor }}
+                          />
+                          <h4 className="text-sm font-semibold text-white truncate">
+                            {selectedGraphEntity.label}
+                          </h4>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleFocusGraphEntity(selectedGraphEntity.id)}
+                          className="h-6 shrink-0 border-cyan-500/40 bg-cyan-500/10 px-2 text-[10px] text-cyan-200 hover:bg-cyan-500/20 hover:text-white"
+                        >
+                          <Crosshair className="mr-1 h-3 w-3" />
+                          Focus Entity
+                        </Button>
+                      </div>
+                      <p className="font-mono text-[10px] text-slate-400 break-all">
+                        ID: {selectedGraphEntity.id}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        <span
+                          className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                          style={{
+                            borderColor: `${entityColor}66`,
+                            backgroundColor: `${entityColor}1f`,
+                            color: entityColor,
+                          }}
+                        >
+                          {selectedGraphEntity.type}
+                        </span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${relevance.cls}`}
+                        >
+                          {relevance.label}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
+                      <table className="w-full text-[10px]">
+                        <tbody className="divide-y divide-slate-800/80">
+                          <tr>
+                            <td className="px-2 py-1 text-slate-400">Match Score</td>
+                            <td className="px-2 py-1 font-mono text-slate-400 text-right">
+                              N/A
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="px-2 py-1 text-slate-400">Hop Distance</td>
+                            <td className="px-2 py-1 font-mono text-slate-400 text-right">
+                              N/A
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="px-2 py-1 text-slate-400">Degree</td>
+                            <td className="px-2 py-1 font-mono text-slate-200 text-right">
+                              {selectedGraphEntity.degree}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="px-2 py-1 text-slate-400 align-top">
+                              Source Docs
+                            </td>
+                            <td className="px-2 py-1 font-mono text-slate-200 text-right break-words">
+                              {sourceDocs.length > 0
+                                ? sourceDocs.join(", ")
+                                : "Unavailable"}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {selectedGraphEntity.description && (
+                      <div className="space-y-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                          Description
+                        </p>
+                        <p className="leading-relaxed text-[11px] text-slate-300">
+                          {selectedGraphEntity.description}
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Associated Chunks ({selectedGraphEntity.chunk_ids.length})
+                      </p>
+                      {selectedGraphEntity.chunk_ids.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {selectedGraphEntity.chunk_ids.map((cid) => (
+                            <span
+                              key={cid}
+                              className="rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-300"
+                            >
+                              {cid}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-slate-400">None recorded</p>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="space-y-1">
+                        <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                          <ArrowDownLeft className="h-3 w-3 text-indigo-400" />
+                          Incoming Relationships ({selectedGraphEntityEdges.incoming.length})
+                        </p>
+                        {selectedGraphEntityEdges.incoming.length > 0 ? (
+                          <div className="space-y-1">
+                            {selectedGraphEntityEdges.incoming.map((edge) => {
+                              const edgeKey = getGraphEdgeKey(edge);
+                              return (
+                                <button
+                                  key={edgeKey}
+                                  type="button"
+                                  onClick={() => onSelectGraphEdge?.(edgeKey)}
+                                  className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                                >
+                                  <div className="font-medium">
+                                    {graphNodeLabelById[edge.source] ?? edge.source}{" "}
+                                    <span className="font-mono text-[9px] text-cyan-300">
+                                      --[{edge.relation}]→
+                                    </span>{" "}
+                                    {selectedGraphEntity.label}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-[10px] text-slate-400">None</p>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                          <ArrowUpRight className="h-3 w-3 text-cyan-400" />
+                          Outgoing Relationships ({selectedGraphEntityEdges.outgoing.length})
+                        </p>
+                        {selectedGraphEntityEdges.outgoing.length > 0 ? (
+                          <div className="space-y-1">
+                            {selectedGraphEntityEdges.outgoing.map((edge) => {
+                              const edgeKey = getGraphEdgeKey(edge);
+                              return (
+                                <button
+                                  key={edgeKey}
+                                  type="button"
+                                  onClick={() => onSelectGraphEdge?.(edgeKey)}
+                                  className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                                >
+                                  <div className="font-medium">
+                                    {selectedGraphEntity.label}{" "}
+                                    <span className="font-mono text-[9px] text-cyan-300">
+                                      --[{edge.relation}]→
+                                    </span>{" "}
+                                    {graphNodeLabelById[edge.target] ?? edge.target}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-[10px] text-slate-400">None</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })() : selectedGraphEdge ? (() => {
+                const edgeKey = getGraphEdgeKey(selectedGraphEdge);
+                const sourceDocs = parseDocIdsFromChunkIds(selectedGraphEdge.chunk_ids);
+                return (
+                  <div className="space-y-3" data-testid="graph-edge-inspector">
+                    <div className="space-y-1">
+                      <h4 className="text-sm font-semibold text-cyan-200">
+                        {selectedGraphEdge.relation}
+                      </h4>
+                      <p className="font-mono text-[9.5px] text-slate-400 break-all">
+                        ID: {edgeKey}
+                      </p>
+                      <span
+                        className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                          selectedGraphEdge.traversed
+                            ? "border-sky-500/50 bg-sky-500/15 text-sky-300"
+                            : "border-slate-700 bg-slate-900 text-slate-400"
+                        }`}
+                      >
+                        {selectedGraphEdge.traversed
+                          ? "Traversed"
+                          : "Not traversed"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Connected Entities
+                      </p>
+                      <div className="flex flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSelectGraphEntity?.(selectedGraphEdge.source)
+                          }
+                          className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200"
+                        >
+                          <span className="text-slate-400 mr-1">Source:</span>
+                          <span className="font-semibold">
+                            {graphNodeLabelById[selectedGraphEdge.source] ??
+                              selectedGraphEdge.source}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSelectGraphEntity?.(selectedGraphEdge.target)
+                          }
+                          className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200"
+                        >
+                          <span className="text-slate-400 mr-1">Target:</span>
+                          <span className="font-semibold">
+                            {graphNodeLabelById[selectedGraphEdge.target] ??
+                              selectedGraphEdge.target}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
+                      <table className="w-full text-[10px]">
+                        <tbody className="divide-y divide-slate-800/80">
+                          <tr>
+                            <td className="px-2 py-1 text-slate-400">Type</td>
+                            <td className="px-2 py-1 font-mono text-cyan-300 text-right">
+                              {selectedGraphEdge.relation}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="px-2 py-1 text-slate-400 align-top">
+                              Direction
+                            </td>
+                            <td className="px-2 py-1 text-slate-300 text-right">
+                              Directed in DiGraph; undirected in BFS
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="px-2 py-1 text-slate-400">Weight</td>
+                            <td className="px-2 py-1 font-mono text-slate-200 text-right">
+                              {selectedGraphEdge.weight.toFixed(2)}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="px-2 py-1 text-slate-400 align-top">
+                              Source Docs
+                            </td>
+                            <td className="px-2 py-1 font-mono text-slate-200 text-right break-words">
+                              {sourceDocs.length > 0
+                                ? sourceDocs.join(", ")
+                                : "Unavailable"}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Evidence
+                      </p>
+                      <p className="leading-relaxed text-[11px] text-slate-300">
+                        {selectedGraphEdge.evidence || "No evidence recorded."}
+                      </p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Supporting Chunks ({selectedGraphEdge.chunk_ids.length})
+                      </p>
+                      {selectedGraphEdge.chunk_ids.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {selectedGraphEdge.chunk_ids.map((cid) => (
+                            <span
+                              key={cid}
+                              className="rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-300"
+                            >
+                              {cid}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-slate-400">None recorded</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })() : isGraph3d ? (
+                <div className="space-y-2.5" data-testid="graph-overview-inspector">
+                  <div className="rounded-md border border-slate-800 bg-slate-900/50 p-3 text-slate-300 space-y-2">
+                    <div className="flex items-center gap-1.5 font-medium text-white">
+                      <Network className="h-3.5 w-3.5 text-purple-400 shrink-0" />
+                      Graph RAG (NetworkX DiGraph)
+                    </div>
+                    <p className="leading-relaxed text-[11px] text-slate-400">
+                      <span className="font-semibold text-indigo-300">
+                        Offline Construction:
+                      </span>{" "}
+                      Extracts typed entities &amp; directed edges into a JSON-cached{" "}
+                      <span className="font-mono text-slate-300">nx.DiGraph</span>.
+                    </p>
+                    <p className="leading-relaxed text-[11px] text-slate-400">
+                      <span className="font-semibold text-cyan-300">
+                        Online Retrieval:
+                      </span>{" "}
+                      Matches query entities to seed nodes, expands via undirected K-hop BFS, and packs up to 15 triples + supporting chunks.
+                    </p>
+                    <div className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[10px] text-slate-300">
+                      Community detection: <span className="text-amber-300">Not implemented in backend</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      Query Entities ({effectiveGraphPayload?.query_entities.length ?? 0})
+                    </p>
+                    {effectiveGraphPayload &&
+                    effectiveGraphPayload.query_entities.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {effectiveGraphPayload.query_entities.map((qe, idx) => (
+                          <span
+                            key={`${qe}-${idx}`}
+                            className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-200"
+                          >
+                            {qe}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-slate-400">
+                        {executionSource === "real"
+                          ? "None reported yet (run Graph RAG above)."
+                          : "Switch to Demo or run Graph RAG to view matched query entities."}
+                      </p>
+                    )}
                   </div>
                 </div>
               ) : isModular3d ? (
@@ -2078,6 +2817,146 @@ export function Scene3DViewport({
                     ? `Executing ${plan.metadata.name} via POST /api/playground/run...`
                     : `No real run yet — metrics appear only after executing ${plan.metadata.name} above.`}
                 </p>
+              )}
+              {isGraph3d && (
+                <div
+                  className="space-y-2 border-t border-slate-800/70 pt-2"
+                  data-testid="graph-telemetry-panel"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[9.5px] uppercase tracking-wide text-slate-400">
+                    <span>Graph RAG Telemetry</span>
+                    <span
+                      className={`font-mono normal-case ${
+                        executionSource === "demo"
+                          ? "text-amber-300"
+                          : metrics
+                          ? "text-emerald-400/90"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      {executionSource === "demo"
+                        ? "Demo / Illustrative"
+                        : metrics
+                        ? "Real backend"
+                        : "N/A (no run)"}
+                    </span>
+                  </div>
+                  {executionSource === "demo" ? (
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div className="rounded border border-amber-500/30 bg-amber-500/5 px-2 py-1">
+                        <div className="text-slate-400">Demo KG Nodes</div>
+                        <div className="font-mono font-semibold text-amber-200">
+                          {DEMO_GRAPH_PAYLOAD.total_nodes}
+                        </div>
+                      </div>
+                      <div className="rounded border border-amber-500/30 bg-amber-500/5 px-2 py-1">
+                        <div className="text-slate-400">Demo KG Edges</div>
+                        <div className="font-mono font-semibold text-amber-200">
+                          {DEMO_GRAPH_PAYLOAD.total_edges}
+                        </div>
+                      </div>
+                      <div className="rounded border border-amber-500/30 bg-amber-500/5 px-2 py-1">
+                        <div className="text-slate-400">Demo Seeds / Trav.</div>
+                        <div className="font-mono font-semibold text-amber-200">
+                          {DEMO_GRAPH_PAYLOAD.matched_node_ids.length} /{" "}
+                          {DEMO_GRAPH_PAYLOAD.traversed_node_ids.length}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800/70 bg-slate-900/40 px-2 py-1">
+                        <div className="text-slate-400">Communities</div>
+                        <div className="font-mono font-semibold text-slate-400">
+                          N/A
+                        </div>
+                      </div>
+                    </div>
+                  ) : metrics ? (
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                        <div className="text-slate-400">KG Nodes</div>
+                        <div className="font-mono font-semibold text-white">
+                          {metrics.graphNodesCount ?? "N/A"}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                        <div className="text-slate-400">KG Edges</div>
+                        <div className="font-mono font-semibold text-white">
+                          {metrics.graphEdgesCount ?? "N/A"}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                        <div className="text-slate-400">Chunks Indexed</div>
+                        <div className="font-mono font-semibold text-white">
+                          {metrics.graphChunksIndexed ?? "N/A"}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                        <div className="text-slate-400">Cache Hit</div>
+                        <div className="font-mono font-semibold text-white">
+                          {metrics.graphCacheHit === true
+                            ? "Yes (hit)"
+                            : metrics.graphCacheHit === false
+                            ? "No (built)"
+                            : "N/A"}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                        <div className="text-slate-400">Extractor</div>
+                        <div className="font-mono font-semibold text-white">
+                          {metrics.graphExtractor ?? "N/A"}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                        <div className="text-slate-400">Query Entities</div>
+                        <div className="font-mono font-semibold text-white">
+                          {metrics.graphQueryEntitiesCount ?? "N/A"}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                        <div className="text-slate-400">Matched Seeds</div>
+                        <div className="font-mono font-semibold text-emerald-300">
+                          {metrics.graphMatchedSeedsCount ?? "N/A"}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                        <div className="text-slate-400">Traversed N / E</div>
+                        <div className="font-mono font-semibold text-sky-300">
+                          {metrics.graphTraversedNodesCount ?? "N/A"} /{" "}
+                          {metrics.graphTraversedEdgesCount ?? "N/A"}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
+                        <div className="text-slate-400">Index Latency</div>
+                        <div
+                          className={`font-mono font-semibold ${
+                            metrics.graphIndexLatencyMs != null
+                              ? "text-white"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {metrics.graphIndexLatencyMs != null
+                            ? `${metrics.graphIndexLatencyMs.toFixed(1)} ms`
+                            : "N/A"}
+                        </div>
+                      </div>
+                      <div
+                        className="rounded border border-slate-800/70 bg-slate-900/40 px-2 py-1"
+                        title="Community detection is not implemented in backend"
+                      >
+                        <div className="text-slate-400">Communities</div>
+                        <div className="font-mono font-semibold text-slate-400">
+                          N/A
+                          <span className="ml-1 text-[8px] font-normal text-slate-500">
+                            unimpl.
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded border border-slate-800/70 bg-slate-900/40 px-2 py-1 text-[10px] text-slate-400">
+                      Communities: <span className="font-mono">N/A (not implemented)</span>
+                    </div>
+                  )}
+                </div>
               )}
               {plan.metadata.sampleNote && (
                 <p className="text-[10px] leading-snug text-slate-400">

@@ -102,8 +102,13 @@ export function RagNode3D({
     ? (node.metadata?.moduleGroup as ModularModuleGroup | undefined)
     : undefined;
 
+  const isGraphStage = node.metadata?.isGraphStage === true;
+  const isGraphDisabled = isGraphStage && node.metadata?.enabled === false;
+  const isGraphOptional = isGraphStage && node.metadata?.optional === true;
+
   const isSharedBiEncoder =
     !isModularNode &&
+    !isGraphStage &&
     node.category === "embedding" &&
     (node.id === "embedding_model" || node.lane === "shared");
 
@@ -113,7 +118,7 @@ export function RagNode3D({
   const isReranker = node.id === "reranker";
   const isRerankerEnabled = isReranker ? node.metadata?.enabled !== false : true;
   const isDisabledOptional =
-    (isReranker && !isRerankerEnabled) || isModularDisabled;
+    (isReranker && !isRerankerEnabled) || isModularDisabled || isGraphDisabled;
   const isBm25Node = node.id === "bm25_retrieval";
   const isAdvancedQueryEmbed =
     node.id === "query_embedding" && node.lane === "semantic";
@@ -123,6 +128,20 @@ export function RagNode3D({
   const isRrfNode = node.id === "rrf_fusion";
 
   const baseColor = useMemo(() => {
+    if (isGraphStage) {
+      if (isGraphDisabled) return "#64748b";
+      if (node.id === "hybrid_backfill") return "#f472b6";
+      if (node.metadata?.stageGroup === "construction") {
+        return node.category === "storage" ? "#a855f7" : "#818cf8";
+      }
+      if (node.metadata?.stageGroup === "retrieval") {
+        return "#22d3ee";
+      }
+      if (node.id === "context_assembly") return "#38bdf8";
+      if (node.id === "llm") return "#a855f7";
+      if (node.id === "answer") return "#10b981";
+      return getCategoryColor(node.category);
+    }
     if (isModularNode) {
       if (isModularDisabled) return "#64748b";
       if (modularGroup && modularGroup in MODULAR_MODULE_COLORS) {
@@ -155,6 +174,8 @@ export function RagNode3D({
     return getCategoryColor(node.category);
   }, [
     isDisabledOptional,
+    isGraphDisabled,
+    isGraphStage,
     isHybridNode,
     isModularDisabled,
     isModularNode,
@@ -164,14 +185,16 @@ export function RagNode3D({
     isSharedBiEncoder,
     modularGroup,
     node.category,
+    node.id,
     node.lane,
+    node.metadata?.stageGroup,
   ]);
 
   const statusColor = useMemo(() => {
     if (executionSource !== "real" || isPassthrough) {
       return null;
     }
-    if (isModularDisabled) {
+    if (isModularDisabled || isGraphDisabled) {
       if (node.status === "skipped" || node.status === "fallback") {
         return getStatusColor(node.status);
       }
@@ -184,6 +207,7 @@ export function RagNode3D({
   }, [
     executionSource,
     isDisabledOptional,
+    isGraphDisabled,
     isModularDisabled,
     isPassthrough,
     isRunning,
@@ -1298,15 +1322,34 @@ export function RagNode3D({
     answer: -0.82,
   };
 
-  const isAdvancedLabelNode =
-    !isModularNode && isAdvancedSpineOrLane && node.id in ADVANCED_LABEL_Y;
-  const effectiveLabelY = isModularNode && node.id in MODULAR_LABEL_Y
-    ? MODULAR_LABEL_Y[node.id]
-    : isAdvancedLabelNode
-    ? ADVANCED_LABEL_Y[node.id]
-    : labelY;
+  const GRAPH_LABEL_Y: Record<string, number> = {
+    corpus_loader: 1.04,
+    kg_extractor: -0.82,
+    kg_store: 1.24,
+    user_query: -0.82,
+    entity_matcher: 1.06,
+    bfs_traversal: -0.88,
+    hybrid_backfill: -0.84,
+    context_assembly: 1.08,
+    llm: 1.48,
+    answer: -0.84,
+  };
 
-  const isCompactLabel = isAdvancedLabelNode || isModularNode;
+  const isAdvancedLabelNode =
+    !isModularNode &&
+    !isGraphStage &&
+    isAdvancedSpineOrLane &&
+    node.id in ADVANCED_LABEL_Y;
+  const effectiveLabelY =
+    isGraphStage && node.id in GRAPH_LABEL_Y
+      ? GRAPH_LABEL_Y[node.id]
+      : isModularNode && node.id in MODULAR_LABEL_Y
+      ? MODULAR_LABEL_Y[node.id]
+      : isAdvancedLabelNode
+      ? ADVANCED_LABEL_Y[node.id]
+      : labelY;
+
+  const isCompactLabel = isAdvancedLabelNode || isModularNode || isGraphStage;
   const showInputPort =
     isModularNode &&
     node.id !== "corpus_loader" &&
@@ -1535,6 +1578,16 @@ export function RagNode3D({
                     }`}
                   >
                     {isRerankerEnabled ? "EXP" : "OFF"}
+                  </span>
+                )}
+                {isGraphStage && isGraphDisabled && (
+                  <span className="rounded border border-slate-500/60 bg-slate-800/90 px-1 py-px text-[8px] font-bold tracking-wide text-slate-300">
+                    OFF
+                  </span>
+                )}
+                {isGraphStage && isGraphOptional && !isGraphDisabled && (
+                  <span className="rounded border border-violet-400/60 bg-violet-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-violet-200">
+                    OPT
                   </span>
                 )}
                 {executionSource === "demo" && isDemoActive ? (

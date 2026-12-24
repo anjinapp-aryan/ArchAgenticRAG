@@ -13,6 +13,7 @@ import type {
   CameraPreset,
   ExecutionMetricsSnapshot,
   ExecutionSource,
+  GraphPlanConfig,
   ModularPlanConfig,
   NodeCategory,
   RendererMode,
@@ -44,6 +45,16 @@ import {
   MODULAR_3D_TO_2D_EDGE_MAP,
   MODULAR_3D_TO_2D_NODE_MAP,
 } from "./modular-rag-3d";
+import {
+  buildGraphRag3dEdges,
+  buildGraphRag3dNodes,
+  GRAPH_2D_TO_3D_EDGE_MAP,
+  GRAPH_2D_TO_3D_NODE_MAP,
+  GRAPH_3D_TO_2D_EDGE_MAP,
+  GRAPH_3D_TO_2D_NODE_MAP,
+} from "./graph-rag-3d";
+
+export * from "./graph-rag-3d";
 
 export {
   NAIVE_2D_TO_3D_EDGE_MAP,
@@ -639,6 +650,7 @@ export function buildVisualizationPlan(
     trace?: TraceEvent[];
     modularConfig?: ModularPlanConfig;
     advancedConfig?: AdvancedPlanConfig;
+    graphConfig?: GraphPlanConfig;
     activeStepIndex?: number | null;
   } = {}
 ): VisualizationPlan {
@@ -649,6 +661,7 @@ export function buildVisualizationPlan(
     trace = [],
     modularConfig,
     advancedConfig,
+    graphConfig,
     activeStepIndex = null,
   } = options;
 
@@ -751,6 +764,37 @@ export function buildVisualizationPlan(
     };
   }
 
+  if (strategy === "graph" && rendererMode === "3d") {
+    const graphNodes = buildGraphRag3dNodes(graphConfig);
+    const graphEdges = buildGraphRag3dEdges(graphConfig);
+    const statusMap = deriveNodeStatuses(graphNodes, trace, activeStepIndex);
+    return {
+      architectureId: strategy,
+      metadata: {
+        ...baseMetadata,
+        isSample3dTopology: false,
+        sampleNote:
+          executionSource === "demo"
+            ? "Demo / simulated Graph RAG flow and illustrative PEP Knowledge Graph only — no backend call executed and no real metrics generated."
+            : executionSource === "real"
+            ? "Status badges and Knowledge Graph reflect the real POST /api/playground/run execution (NetworkX DiGraph + JSON cache; community detection not implemented)."
+            : "Static Graph RAG architecture with illustrative PEP Knowledge Graph preview (Offline Construction + Central KG Arena + Online Query Retrieval).",
+      },
+      canvas2d: { width: raw.width, height: raw.height },
+      nodes: graphNodes.map((node) => ({
+        ...node,
+        status:
+          executionSource === "real" && node.matchSteps.length > 0
+            ? statusMap[node.id]
+            : undefined,
+      })),
+      edges: graphEdges,
+      source: "graph-3d",
+      executionSource,
+      graphConfig,
+    };
+  }
+
   const sublabelOverrides: Record<string, string | undefined> =
     strategy === "modular" && modularConfig
       ? {
@@ -787,7 +831,11 @@ export function buildVisualizationPlan(
       position3d: project2dTo3d(node.x, node.y, w, h, raw.width, raw.height),
       matchSteps: node.matchSteps ?? [],
       mappedNodeId:
-        strategy === "naive" ? NAIVE_2D_TO_3D_NODE_MAP[node.id] : node.id,
+        strategy === "naive"
+          ? NAIVE_2D_TO_3D_NODE_MAP[node.id]
+          : strategy === "graph"
+          ? GRAPH_2D_TO_3D_NODE_MAP[node.id]
+          : node.id,
     };
   });
 
@@ -870,12 +918,21 @@ export function resolveSelectedNodeId(
       return targetId;
     }
   }
+  if (plan.architectureId === "graph") {
+    const is3dGraph = plan.source === "graph-3d";
+    const targetId = is3dGraph
+      ? GRAPH_2D_TO_3D_NODE_MAP[selectedNodeId]
+      : GRAPH_3D_TO_2D_NODE_MAP[selectedNodeId];
+    if (targetId && plan.nodes.some((n) => n.id === targetId)) {
+      return targetId;
+    }
+  }
   return null;
 }
 
 /**
  * Resolves a stored selected edge ID against the active plan, bridging Naive RAG's,
- * Advanced RAG's, and Modular RAG's 2D SVG edges and dedicated 3D edges without losing selection state.
+ * Advanced RAG's, Modular RAG's, and Graph RAG's 2D SVG edges and dedicated 3D edges without losing selection state.
  */
 export function resolveSelectedEdgeId(
   plan: VisualizationPlan,
@@ -909,6 +966,15 @@ export function resolveSelectedEdgeId(
     const targetId = is3dMod
       ? getModular2dTo3dEdgeMap(plan.modularConfig)[selectedEdgeId]
       : MODULAR_3D_TO_2D_EDGE_MAP[selectedEdgeId];
+    if (targetId && plan.edges.some((e) => e.id === targetId)) {
+      return targetId;
+    }
+  }
+  if (plan.architectureId === "graph") {
+    const is3dGraph = plan.source === "graph-3d";
+    const targetId = is3dGraph
+      ? GRAPH_2D_TO_3D_EDGE_MAP[selectedEdgeId]
+      : GRAPH_3D_TO_2D_EDGE_MAP[selectedEdgeId];
     if (targetId && plan.edges.some((e) => e.id === targetId)) {
       return targetId;
     }
@@ -1011,6 +1077,8 @@ export function toMetricsSnapshot(
   const queryTransformEvent = trace.find((ev) => ev.step === "query_transform");
   const generateEvent = trace.find((ev) => ev.step === "generate");
   const rerankEvent = trace.find((ev) => ev.step === "rerank");
+  const graphIndexEvent = trace.find((ev) => ev.step === "graph_index");
+  const graph = response.graph ?? null;
   const beforeAfter = response.before_after ?? null;
   const rankChangesSummary = beforeAfter
     ? {
@@ -1083,6 +1151,24 @@ export function toMetricsSnapshot(
     advancedRerankerActive: rerankEvent
       ? rerankEvent.status === "completed"
       : null,
+    graphNodesCount: graph ? graph.total_nodes : null,
+    graphEdgesCount: graph ? graph.total_edges : null,
+    graphChunksIndexed: graph ? graph.chunks_indexed : null,
+    graphCacheHit: graph ? graph.cache_hit : null,
+    graphExtractor: graph ? graph.extractor : null,
+    graphQueryEntitiesCount: graph ? graph.query_entities.length : null,
+    graphMatchedSeedsCount: graph ? graph.matched_node_ids.length : null,
+    graphTraversedNodesCount: graph ? graph.traversed_node_ids.length : null,
+    graphTraversedEdgesCount: graph
+      ? graph.edges.filter((edge) => edge.traversed).length
+      : null,
+    graphIndexLatencyMs:
+      graphIndexEvent &&
+      graphIndexEvent.status !== "skipped" &&
+      graphIndexEvent.latency_ms > 0
+        ? graphIndexEvent.latency_ms
+        : null,
+    graphCommunityCount: null,
   };
 }
 

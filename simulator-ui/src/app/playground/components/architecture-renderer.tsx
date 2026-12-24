@@ -5,22 +5,26 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Box, Layers, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
-import type { StrategyId, StrategyMeta, TraceEvent } from "../types";
+import type { GraphPayload, StrategyId, StrategyMeta, TraceEvent } from "../types";
 import type {
   AdvancedPlanConfig,
   CameraPreset,
   ExecutionSource,
+  GraphPlanConfig,
   ModularPlanConfig,
   RendererMode,
 } from "../visualization/types";
 import {
   buildAdvancedDemoSteps,
+  buildGraphDemoSteps,
   buildModularDemoSteps,
   buildVisualizationPlan,
   getActiveNodeIdsForStep,
   NAIVE_RAG_DEMO_STEPS,
   resolveSelectedEdgeId,
   resolveSelectedNodeId,
+  type GraphDemoPhase,
+  type GraphDemoStep,
 } from "../visualization/plans";
 import { ArchitectureDiagram } from "./architecture-diagram";
 import { Scene3DErrorBoundary } from "./three/scene-3d-error-boundary";
@@ -51,6 +55,8 @@ interface ArchitectureRendererProps {
   executionError?: string | null;
   modularConfig?: ModularPlanConfig;
   advancedConfig?: AdvancedPlanConfig;
+  graphConfig?: GraphPlanConfig;
+  graphPayload?: GraphPayload | null;
   onToggleAdvancedReranker?: (enabled: boolean) => void;
 }
 
@@ -62,6 +68,8 @@ export function ArchitectureRenderer({
   executionError = null,
   modularConfig,
   advancedConfig,
+  graphConfig,
+  graphPayload: graphPayloadProp,
   onToggleAdvancedReranker,
 }: ArchitectureRendererProps) {
   const rendererMode = useVisualizationStore((s) => s.rendererMode);
@@ -71,6 +79,9 @@ export function ArchitectureRenderer({
   const hoveredNodeId = useVisualizationStore((s) => s.hoveredNodeId);
   const playback = useVisualizationStore((s) => s.playback);
   const metrics = useVisualizationStore((s) => s.metrics);
+  const storeGraphPayload = useVisualizationStore((s) => s.graphPayload);
+  const graphSelection = useVisualizationStore((s) => s.graphSelection);
+  const graphFilters = useVisualizationStore((s) => s.graphFilters);
   const webglError = useVisualizationStore((s) => s.webglError);
   const savedCameraPreset = useVisualizationStore(
     (s) => s.cameraStates[strategy]
@@ -82,12 +93,21 @@ export function ArchitectureRenderer({
   const setSelected = useVisualizationStore((s) => s.setSelected);
   const setHoveredNodeId = useVisualizationStore((s) => s.setHoveredNodeId);
   const clearHoveredNodeId = useVisualizationStore((s) => s.clearHoveredNodeId);
+  const setGraphSelection = useVisualizationStore((s) => s.setGraphSelection);
+  const setGraphFilters = useVisualizationStore((s) => s.setGraphFilters);
+  const resetGraphFilters = useVisualizationStore((s) => s.resetGraphFilters);
   const setCameraState = useVisualizationStore((s) => s.setCameraState);
   const setWebglError = useVisualizationStore((s) => s.setWebglError);
   const resetSelection = useVisualizationStore((s) => s.resetSelection);
 
   const [isDemoPlaying, setIsDemoPlaying] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [hoveredGraphEntityId, setHoveredGraphEntityId] = useState<string | null>(
+    null
+  );
+
+  const resolvedGraphPayload =
+    graphPayloadProp !== undefined ? graphPayloadProp : storeGraphPayload;
 
   const hasRealRun =
     trace.length > 0 || metrics !== null || isRunning || Boolean(executionError);
@@ -110,9 +130,15 @@ export function ArchitectureRenderer({
   }, []);
 
   const isDemoSupported =
-    strategy === "naive" || strategy === "advanced" || strategy === "modular";
+    strategy === "naive" ||
+    strategy === "advanced" ||
+    strategy === "modular" ||
+    strategy === "graph";
 
   const activeDemoSteps = useMemo(() => {
+    if (strategy === "graph") {
+      return buildGraphDemoSteps(graphConfig);
+    }
     if (strategy === "modular") {
       return buildModularDemoSteps(modularConfig);
     }
@@ -123,7 +149,7 @@ export function ArchitectureRenderer({
       return NAIVE_RAG_DEMO_STEPS;
     }
     return [];
-  }, [strategy, modularConfig, advancedConfig]);
+  }, [strategy, graphConfig, modularConfig, advancedConfig]);
 
   // Stop local demo playback whenever leaving demo mode or switching off supported strategies.
   useEffect(() => {
@@ -163,10 +189,12 @@ export function ArchitectureRenderer({
 
   // Clear transient hover state when leaving the single-mode architecture view.
   useEffect(() => {
+    setHoveredGraphEntityId(null);
     return () => {
       setHoveredNodeId(null);
+      setHoveredGraphEntityId(null);
     };
-  }, [setHoveredNodeId]);
+  }, [setHoveredNodeId, strategy, rendererMode]);
 
   const activeStepIndex =
     playback.status === "playing" && !isRunning ? playback.stepIndex : null;
@@ -180,6 +208,7 @@ export function ArchitectureRenderer({
         trace,
         modularConfig,
         advancedConfig,
+        graphConfig,
         activeStepIndex,
       }),
     [
@@ -190,6 +219,7 @@ export function ArchitectureRenderer({
       trace,
       modularConfig,
       advancedConfig,
+      graphConfig,
       activeStepIndex,
     ]
   );
@@ -202,6 +232,16 @@ export function ArchitectureRenderer({
     if (demoStepIndex >= 0 && demoStepIndex < total) return demoStepIndex;
     return 0;
   }, [executionSource, isDemoSupported, activeDemoSteps.length, demoStepIndex]);
+
+  const demoGraphPhase: GraphDemoPhase = useMemo(() => {
+    if (strategy !== "graph" || executionSource !== "demo" || effectiveDemoStepIndex < 0) {
+      return "all";
+    }
+    const step = activeDemoSteps[effectiveDemoStepIndex] as
+      | GraphDemoStep
+      | undefined;
+    return step?.graphPhase ?? "all";
+  }, [strategy, executionSource, effectiveDemoStepIndex, activeDemoSteps]);
 
   const demoActiveNodeIds = useMemo(() => {
     if (effectiveDemoStepIndex < 0) return [];
@@ -301,16 +341,34 @@ export function ArchitectureRenderer({
 
   const handleSelectNode = useCallback(
     (nodeId: string) => {
+      setGraphSelection(null);
       setSelected({ type: "node", id: nodeId });
     },
-    [setSelected]
+    [setGraphSelection, setSelected]
   );
 
   const handleSelectEdge = useCallback(
     (edgeId: string) => {
+      setGraphSelection(null);
       setSelected({ type: "edge", id: edgeId });
     },
-    [setSelected]
+    [setGraphSelection, setSelected]
+  );
+
+  const handleSelectGraphEntity = useCallback(
+    (id: string) => {
+      setSelected(null);
+      setGraphSelection({ kind: "entity", id });
+    },
+    [setSelected, setGraphSelection]
+  );
+
+  const handleSelectGraphEdge = useCallback(
+    (key: string) => {
+      setSelected(null);
+      setGraphSelection({ kind: "edge", key });
+    },
+    [setSelected, setGraphSelection]
   );
 
   const handleHoverNode = useCallback(
@@ -499,6 +557,11 @@ export function ArchitectureRenderer({
             isDemoPlaying={isDemoPlaying}
             demoActiveNodeIds={demoActiveNodeIds}
             demoActiveEdgeIds={demoActiveEdgeIds}
+            graphPayload={resolvedGraphPayload}
+            demoGraphPhase={demoGraphPhase}
+            graphSelection={graphSelection}
+            hoveredGraphEntityId={hoveredGraphEntityId}
+            graphFilters={graphFilters}
             onSetExecutionSource={handleSetExecutionSource}
             onStepDemo={handleStepDemo}
             onToggleDemoPlay={handleToggleDemoPlay}
@@ -506,6 +569,11 @@ export function ArchitectureRenderer({
             onSelectEdge={handleSelectEdge}
             onHoverNode={handleHoverNode}
             onHoverEnd={handleHoverEnd}
+            onSelectGraphEntity={handleSelectGraphEntity}
+            onSelectGraphEdge={handleSelectGraphEdge}
+            onHoverGraphEntity={setHoveredGraphEntityId}
+            onSetGraphFilters={setGraphFilters}
+            onResetGraphFilters={resetGraphFilters}
             onDeselect={resetSelection}
             onCameraChange={handleCameraChange}
             onFallbackTo2D={handleFallbackTo2D}

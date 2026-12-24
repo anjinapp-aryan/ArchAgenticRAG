@@ -179,6 +179,7 @@ export function PlaygroundWorkspace() {
       isRunning: mode === "single" ? isRunning : false,
       events: activeResult?.trace ?? [],
       metrics: toMetricsSnapshot(activeResult),
+      graphPayload: activeResult?.graph ?? null,
     });
   }, [strategy, result, isRunning, mode, syncVizExecution]);
 
@@ -1057,6 +1058,26 @@ export function PlaygroundWorkspace() {
                       topK: Number(topK),
                     }
                   : undefined
+              }
+              graphConfig={
+                strategy === "graph"
+                  ? {
+                      extractor: graphExtractor,
+                      maxChunks: Number(graphMaxChunks),
+                      hops: Number(graphHops),
+                      maxNodes: 18,
+                      hybridBackfill: graphBackfill,
+                      corpusMode,
+                      topK: Number(topK),
+                      model: model || undefined,
+                      provider: provider || undefined,
+                    }
+                  : undefined
+              }
+              graphPayload={
+                strategy === "graph" && result?.strategy === "graph"
+                  ? result.graph ?? null
+                  : null
               }
               onToggleAdvancedReranker={
                 strategy === "advanced" ? setAdvUseReranker : undefined

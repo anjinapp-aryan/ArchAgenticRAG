@@ -1,10 +1,12 @@
 import { create } from "zustand";
-import type { StrategyId } from "@/app/playground/types";
+import type { GraphPayload, StrategyId } from "@/app/playground/types";
 import type {
   CameraPreset,
   ExecutionEvent,
   ExecutionMetricsSnapshot,
   ExecutionSource,
+  GraphFilterState,
+  GraphSelection,
   PlaybackState,
   RendererMode,
   SelectedComponent,
@@ -17,6 +19,51 @@ const INITIAL_PLAYBACK: PlaybackState = {
   totalSteps: 0,
   speed: 1,
 };
+
+const INITIAL_GRAPH_FILTERS: GraphFilterState = {
+  search: "",
+  entityType: "ALL",
+  traversedOnly: false,
+};
+
+function isSameGraphPayload(
+  prev: GraphPayload | null,
+  next: GraphPayload | null
+): boolean {
+  if (prev === next) return true;
+  if (prev === null || next === null) return false;
+  return (
+    prev.cache_key === next.cache_key &&
+    prev.cache_hit === next.cache_hit &&
+    prev.extractor === next.extractor &&
+    prev.model_used === next.model_used &&
+    prev.chunks_indexed === next.chunks_indexed &&
+    prev.total_nodes === next.total_nodes &&
+    prev.total_edges === next.total_edges &&
+    prev.nodes.length === next.nodes.length &&
+    prev.edges.length === next.edges.length &&
+    prev.matched_node_ids.join(",") === next.matched_node_ids.join(",") &&
+    prev.traversed_node_ids.join(",") === next.traversed_node_ids.join(",") &&
+    prev.query_entities.join(",") === next.query_entities.join(",")
+  );
+}
+
+function resolveValidGraphSelection(
+  selection: GraphSelection | null,
+  payload: GraphPayload | null
+): GraphSelection | null {
+  if (!selection || !payload) return null;
+  if (selection.kind === "entity") {
+    return payload.nodes.some((n) => n.id === selection.id)
+      ? selection
+      : null;
+  }
+  return payload.edges.some(
+    (e) => `${e.source}::${e.relation}::${e.target}` === selection.key
+  )
+    ? selection
+    : null;
+}
 
 interface VisualizationActions {
   setRendererMode: (mode: RendererMode) => void;
@@ -33,7 +80,11 @@ interface VisualizationActions {
     isRunning: boolean;
     events: ExecutionEvent[];
     metrics: ExecutionMetricsSnapshot | null;
+    graphPayload?: GraphPayload | null;
   }) => void;
+  setGraphSelection: (selection: GraphSelection | null) => void;
+  setGraphFilters: (patch: Partial<GraphFilterState>) => void;
+  resetGraphFilters: () => void;
   setCameraState: (architectureId: StrategyId, preset: CameraPreset) => void;
   clearCameraState: (architectureId: StrategyId) => void;
   setWebglError: (error: string | null) => void;
@@ -46,6 +97,7 @@ const DEMO_SUPPORTED_STRATEGIES = new Set<StrategyId>([
   "naive",
   "advanced",
   "modular",
+  "graph",
 ]);
 
 export const useVisualizationStore = create<VisualizationStore>((set) => ({
@@ -60,6 +112,9 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
   hoveredNodeId: null,
   playback: INITIAL_PLAYBACK,
   metrics: null,
+  graphPayload: null,
+  graphSelection: null,
+  graphFilters: INITIAL_GRAPH_FILTERS,
   webglError: null,
   cameraStates: {},
 
@@ -94,6 +149,7 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         architectureId,
         selected: null,
         hoveredNodeId: null,
+        graphSelection: null,
         executionSource:
           state.executionSource === "demo" ||
           (state.executionSource === "real" && !hasPreviousRun)
@@ -117,7 +173,14 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
       playback: { ...state.playback, ...patch },
     })),
 
-  syncExecution: ({ architectureId, executionId, isRunning, events, metrics }) =>
+  syncExecution: ({
+    architectureId,
+    executionId,
+    isRunning,
+    events,
+    metrics,
+    graphPayload = null,
+  }) =>
     set((state) => {
       const sameMetrics =
         (state.metrics?.retrievalLatencyMs ?? null) === (metrics?.retrievalLatencyMs ?? null) &&
@@ -156,7 +219,18 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         (state.metrics?.rerankerLatencyMs ?? null) === (metrics?.rerankerLatencyMs ?? null) &&
         (state.metrics?.corpusLatencyMs ?? null) === (metrics?.corpusLatencyMs ?? null) &&
         (state.metrics?.queryTransformLatencyMs ?? null) === (metrics?.queryTransformLatencyMs ?? null) &&
-        (state.metrics?.beforeAfterPreview?.length ?? null) === (metrics?.beforeAfterPreview?.length ?? null);
+        (state.metrics?.beforeAfterPreview?.length ?? null) === (metrics?.beforeAfterPreview?.length ?? null) &&
+        (state.metrics?.graphNodesCount ?? null) === (metrics?.graphNodesCount ?? null) &&
+        (state.metrics?.graphEdgesCount ?? null) === (metrics?.graphEdgesCount ?? null) &&
+        (state.metrics?.graphChunksIndexed ?? null) === (metrics?.graphChunksIndexed ?? null) &&
+        (state.metrics?.graphCacheHit ?? null) === (metrics?.graphCacheHit ?? null) &&
+        (state.metrics?.graphExtractor ?? null) === (metrics?.graphExtractor ?? null) &&
+        (state.metrics?.graphQueryEntitiesCount ?? null) === (metrics?.graphQueryEntitiesCount ?? null) &&
+        (state.metrics?.graphMatchedSeedsCount ?? null) === (metrics?.graphMatchedSeedsCount ?? null) &&
+        (state.metrics?.graphTraversedNodesCount ?? null) === (metrics?.graphTraversedNodesCount ?? null) &&
+        (state.metrics?.graphTraversedEdgesCount ?? null) === (metrics?.graphTraversedEdgesCount ?? null) &&
+        (state.metrics?.graphIndexLatencyMs ?? null) === (metrics?.graphIndexLatencyMs ?? null) &&
+        (state.metrics?.graphCommunityCount ?? null) === (metrics?.graphCommunityCount ?? null);
       const sameEvents =
         state.events.length === events.length &&
         state.events.every((prev, i) => {
@@ -171,6 +245,7 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
             prev.latency_ms === next.latency_ms
           );
         });
+      const sameGraph = isSameGraphPayload(state.graphPayload, graphPayload);
       const isNewRun = state.executionId !== executionId;
       const nextExecutionSource: ExecutionSource = isRunning
         ? "real"
@@ -188,7 +263,8 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         state.architectureId === architectureId &&
         state.executionSource === nextExecutionSource &&
         sameEvents &&
-        sameMetrics;
+        sameMetrics &&
+        sameGraph;
       if (sameRun) {
         return state;
       }
@@ -205,6 +281,12 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
           }
         : { ...state.playback, totalSteps: events.length };
 
+      const nextGraphSelection = sameGraph
+        ? state.graphSelection
+        : isRunning && isNewRun
+        ? resolveValidGraphSelection(state.graphSelection, graphPayload)
+        : resolveValidGraphSelection(state.graphSelection, graphPayload);
+
       return {
         architectureId,
         executionSource: nextExecutionSource,
@@ -213,9 +295,20 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         isRunning,
         events,
         metrics,
+        graphPayload,
+        graphSelection: nextGraphSelection,
         playback: nextPlayback,
       };
     }),
+
+  setGraphSelection: (graphSelection) => set({ graphSelection }),
+
+  setGraphFilters: (patch) =>
+    set((state) => ({
+      graphFilters: { ...state.graphFilters, ...patch },
+    })),
+
+  resetGraphFilters: () => set({ graphFilters: INITIAL_GRAPH_FILTERS }),
 
   setCameraState: (architectureId, preset) =>
     set((state) => ({
@@ -235,5 +328,6 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
 
   setWebglError: (webglError) => set({ webglError }),
 
-  resetSelection: () => set({ selected: null, hoveredNodeId: null }),
+  resetSelection: () =>
+    set({ selected: null, hoveredNodeId: null, graphSelection: null }),
 }));

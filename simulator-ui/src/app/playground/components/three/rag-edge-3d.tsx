@@ -76,6 +76,7 @@ export function RagEdge3D({
 
   const isExplicitInactive = edge.active === false;
   const isModularEdge = edge.metadata?.isModularEdge === true;
+  const isGraphEdge = edge.metadata?.isGraphEdge === true;
   const isIndexLink = edge.metadata?.isIndexLink === true;
   const isBypassEdge = edge.semanticRole === "bypass-rerank";
   const isActiveBypass =
@@ -104,7 +105,11 @@ export function RagEdge3D({
 
       // Route converging edges cleanly onto the upper-back (indexing) and lower-front (query)
       // rings of the Shared Bi-Encoder Junction so tubes never collide or overlap.
-      if (isIndexLink) {
+      if (isGraphEdge && isIndexLink) {
+        // kg_store -> bfs_traversal: exit front of kg_store and enter back of bfs_traversal
+        start.z += 0.56;
+        end.z -= 0.56;
+      } else if (isIndexLink) {
         start.z += 0.52;
         if (targetPos[2] > 0.5) {
           // Route modular vector_store -> mmr/hybrid around the right side of inactive slots
@@ -171,13 +176,33 @@ export function RagEdge3D({
       const distance = start.distanceTo(end);
       const mid = start.clone().lerp(end, 0.5);
 
-      if (isIndexLink) {
+      if (isGraphEdge && isIndexLink) {
+        // Route cleanly around the right side of the KG arena so its arc and label never cover central entities
+        mid.x += 5.4;
+        mid.y += 1.4;
+      } else if (isIndexLink) {
         if (targetPos[2] > 0.5) {
           mid.x += targetPos[2] > 3.0 ? 1.55 : 1.25;
           mid.y += 0.5;
         } else {
           mid.y += 0.36;
         }
+      } else if (edge.semanticRole === "graph-backfill") {
+        // Sweep gently along the optional backfill pad above floor level
+        mid.y += 0.24;
+        mid.x += 0.42;
+        mid.z += 0.32;
+      } else if (edge.semanticRole === "graph-traverse") {
+        if (edge.target === "context_assembly") {
+          // Sweep outside the KG arena outer perimeter toward Context Assembly
+          mid.x += 0.95;
+          mid.z += 0.95;
+          mid.y += 0.26;
+        } else {
+          mid.y += 0.22;
+        }
+      } else if (edge.semanticRole === "graph-index") {
+        mid.y += 0.22;
       } else if (edge.semanticRole === "bypass-rerank") {
         if (isModularEdge) {
           // Modular bypass arches higher to clear the Reranker bay and labels.
@@ -289,6 +314,8 @@ export function RagEdge3D({
       edge.metadata?.isRetrieverRoute,
       isIndexLink,
       isModularEdge,
+      isGraphEdge,
+      edge.target,
       renderDashed,
     ]);
 

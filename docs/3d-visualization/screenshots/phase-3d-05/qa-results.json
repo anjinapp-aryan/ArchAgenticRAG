@@ -1,0 +1,104 @@
+{
+  "phase": "3D-05",
+  "timestamp_utc": "2026-12-24T13:24:06Z",
+  "checks": {
+    "01_graph_2d_default": {
+      "passed": true,
+      "detail": "Graph RAG 2D SVG rendered 5 stages (Cached KG, Entity Match, K-Hop Traverse, Support Chunks, LLM Answer)"
+    },
+    "02_graph_3d_full": {
+      "passed": true,
+      "detail": "WebGL canvas 873x460, 10 stage buttons, badge='STATIC ARCHITECTURE', load=901.5ms"
+    },
+    "03_graph_3d_construction": {
+      "passed": true,
+      "detail": "Graph Construction preset activated (126.1ms)"
+    },
+    "04_graph_3d_extraction": {
+      "passed": true,
+      "detail": "Entity & Relation preset activated (67.9ms)"
+    },
+    "05_graph_3d_knowledge_graph": {
+      "passed": true,
+      "detail": "Knowledge Graph arena preset activated (60.5ms)"
+    },
+    "06_graph_3d_demo_mode": {
+      "passed": true,
+      "detail": "Demo mode active (badge='DEMO / SIMULATED', step=6/8, query entities=2, demo KG 14/18)"
+    },
+    "07_graph_3d_entity_inspector": {
+      "passed": true,
+      "detail": "3D KG entity clicked via raycast; Entity Inspector rendered ID, type, relevance, Match Score N/A, Hop Distance N/A, degree, docs, chunks, and edges"
+    },
+    "08_graph_3d_relationship_inspector": {
+      "passed": true,
+      "detail": "Relationship Inspector rendered clickable source/target, type, direction, weight, evidence, chunks, traversal status, and entity navigation"
+    },
+    "09_graph_3d_filtered_graph": {
+      "passed": true,
+      "detail": "Filters non-destructive: SPEC=3/14, SPEC+Traversed=2/14, TraversedOnly=10/14 (12/18 edges), Reset restored 14/14 (217.5ms)"
+    },
+    "10_graph_3d_retrieval_preset": {
+      "passed": true,
+      "detail": "Query Retrieval preset focused User Query -> Entity Matcher -> K-Hop BFS"
+    },
+    "11_graph_3d_context_gen_preset": {
+      "passed": true,
+      "detail": "Context & Gen preset focused; Hybrid Backfill toggled ON -> OFF cleanly updating dashed bypass"
+    },
+    "12_graph_3d_real_error": {
+      "passed": true,
+      "detail": "Real HTTP 422 surfaced cleanly (badge='REAL EXECUTION \u00b7 ERROR', state='ERROR', empty KG state shown with zero demo leak)"
+    },
+    "13_graph_3d_cancel": {
+      "passed": true,
+      "detail": "2D<->3D preserved selection+filter; mid-run toggle issued 1 request and Cancel surfaced 'Execution cancelled by user.'"
+    },
+    "14_naive_3d_regression": {
+      "passed": true,
+      "detail": "Naive RAG 3D mounted cleanly (9 nodes / 9 connections)"
+    },
+    "15_advanced_3d_regression": {
+      "passed": true,
+      "detail": "Advanced RAG 3D mounted cleanly (11 nodes / 12 connections)"
+    },
+    "16_modular_3d_regression": {
+      "passed": true,
+      "detail": "Modular RAG 3D mounted cleanly (13 nodes / 15 connections)"
+    },
+    "17_zero_page_and_console_errors": {
+      "passed": true,
+      "detail": "0 page errors, 0 unexpected console errors"
+    }
+  },
+  "performance_ms": {
+    "initial_3d_scene_load_ms": 901.5,
+    "preset_construction_click_ms": 126.1,
+    "preset_extraction_click_ms": 67.9,
+    "preset_knowledge_graph_click_ms": 60.5,
+    "filter_apply_ms": 217.5
+  },
+  "screenshots": {
+    "01_graph_2d_default": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\01-graph-2d-default.png",
+    "02_graph_3d_full": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\02-graph-3d-full.png",
+    "03_graph_3d_construction": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\03-graph-3d-construction.png",
+    "04_graph_3d_extraction": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\04-graph-3d-extraction.png",
+    "05_graph_3d_knowledge_graph": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\05-graph-3d-knowledge-graph.png",
+    "06_graph_3d_demo_mode": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\06-graph-3d-demo-mode.png",
+    "07_graph_3d_entity_inspector": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\07-graph-3d-entity-inspector.png",
+    "08_graph_3d_relationship_inspector": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\08-graph-3d-relationship-inspector.png",
+    "09_graph_3d_filtered_graph": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\09-graph-3d-filtered-graph.png",
+    "10_graph_3d_retrieval_preset": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\10-graph-3d-retrieval-preset.png",
+    "11_graph_3d_context_gen_preset": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\11-graph-3d-context-gen-preset.png",
+    "12_graph_3d_real_error": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\12-graph-3d-real-error.png",
+    "13_graph_3d_cancel": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\13-graph-3d-cancel.png",
+    "14_naive_3d_regression": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\14-naive-3d-regression.png",
+    "15_advanced_3d_regression": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\15-advanced-3d-regression.png",
+    "16_modular_3d_regression": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-05\\16-modular-3d-regression.png"
+  },
+  "page_errors": [],
+  "unexpected_console_errors": [],
+  "expected_error_test_console_logs": [
+    "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+  ]
+}
