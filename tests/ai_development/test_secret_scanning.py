@@ -144,6 +144,34 @@ def test_env_secrets_skips_comments_handles_export_and_skips_placeholders(tmp_pa
     }
 
 
+PLACEHOLDER_PREFIXES = ("your", "xxx", "changeme", "change-me", "example", "placeholder", "dummy", "fake", "replace", "test", "TEST")
+
+
+@pytest.mark.parametrize("prefix", PLACEHOLDER_PREFIXES)
+def test_a_secret_that_only_starts_like_a_placeholder_is_still_found(prefix, tmp_path, monkeypatch):
+    rnd = random.Random(5)
+    value = prefix + "_" + "".join(rnd.choice(ALNUM) for _ in range(30)) + "7"
+    env = tmp_path / ".env"
+    env.write_text("PROVIDER_API_KEY=" + value + "\n", encoding="utf-8")
+    monkeypatch.setattr(guard, "ENV_FILE", env)
+    assert guard.env_secrets() == {"PROVIDER_API_KEY": value}
+    assert guard.find_secrets("GROQ_API_KEY=" + value) == ["GROQ_API_KEY assigned a value"]
+    assert guard.find_secrets('api_key = "' + value + '"') == ["secret-like literal assigned to a key, token or password"]
+
+
+@pytest.mark.parametrize("template", ("{} # rotate monthly", '"{}" # rotate monthly', "'{}'", '"{}'))
+def test_env_values_are_read_without_quotes_or_inline_comments(template, tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text("PROVIDER_API_KEY=" + template.format(SHAPELESS) + "\n", encoding="utf-8")
+    monkeypatch.setattr(guard, "ENV_FILE", env)
+    assert guard.env_secrets() == {"PROVIDER_API_KEY": SHAPELESS}
+
+
+@pytest.mark.parametrize("value", ("your-key-here", "your_cloudflare_api_token_goes_here", "placeholder-gemini-value", "xxxxxxxxxxxxxxxxxxxxxxxx", "changeme-before-use", "<your OpenRouter key>", "${GROQ_API_KEY}"))
+def test_ordinary_placeholders_stay_placeholders(value):
+    assert guard.PLACEHOLDER.match(value)
+
+
 def test_entropy_separates_a_secret_from_a_repeated_pattern():
     rnd = random.Random(3)
     assert guard.entropy("a1" * 20) < 3.5 <= guard.entropy("".join(rnd.choice(ALNUM) for _ in range(40)))

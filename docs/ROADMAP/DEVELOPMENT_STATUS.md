@@ -59,6 +59,9 @@
 - **[APPROVAL GATE]** PR #1 (`feat/experiment-lab-hybrid-fallback` → `main`) is `OPEN`; do not merge or push without explicit user approval.
 
 ### P1 — Existing Incomplete Work & Prerequisite Decisions
+- **[OPEN]** PR #1 needs the Phase 4.1 fixes pushed, then green CI including `integration-qdrant`.
+- **[OPEN, known gap]** `benchmark.py` reads a run manifest's dataset path as written; a run recorded on Windows would report no qrels on Linux.
+- **[OPEN, known gap]** `guard.py verify` reports fingerprints as `SKIPPED`, not `MISMATCH`, if computing them fails.
 - **[DONE in Milestone 1]** Interim retrieval report for Phase 3.1 (`05`) + Controls (`05-B1`, `05-B2`) and stale doc/registry sync.
 - **[RETRY AFTER FIX — Approval + Qdrant]** Retry failed system calls via `resume_eval.py --no-judge` for `05` (`C05`, `F02`, `G02`; 6 logical Groq calls) and `05-B1` (`B02`, `E05`, `F06`; 3 logical Groq calls); `05-B2` (`F06`; 1 logical Groq call) is `DEFER` (optional, judging skipped). Original errors were Groq 429 TPM/TPD (not Qdrant). Back up gitignored `eval/results/*/` outside `eval/results/` first (in-place mutation), start Qdrant, and pause ≥60s between `05` and `05-B1` (TPM budget).
 - **[APPROVAL GATE — Judge Quota]** Decide whether to spend free-tier judge quota (`resume_eval.py`) on `02` Hybrid (42 pending — strongest retrieval arm), `05` (29 pending), and/or `05-B1` (41 pending).
@@ -104,6 +107,10 @@
 - **Live tests (`-m live`):** `NOT RUN` (`4/440` tests collected; requires Qdrant + free-tier API quota).
 - **Frozen artifacts (`guard.py verify`):** `PASS` (`14 OK, 0 MISMATCH, 0 SKIPPED`).
 
+**2026-12-05 (Phase 4.1 Cross-Platform Fix `848e325`):**
+- **Offline tests (Windows checkout without `eval/results/` or `.env`):** `PASS` (`461 passed, 1 skipped`, `22 deselected = NOT RUN`).
+- **Frozen artifacts (`guard.py verify`):** `PASS` (`14 OK, 0 MISMATCH, 0 SKIPPED`).
+
 ---
 
 ## 5. Decisions & Log
@@ -113,6 +120,7 @@
 | 2026-12-05 | Audit | Verified PR #1 `OPEN`, clean tree on `feat/experiment-lab-hybrid-fallback`, baseline fingerprint `63bf3b5f990cc9e5` intact (`14 OK`), Qdrant unreachable. |
 | 2026-12-05 | Milestone 1 | Diagnosed `05` dense collapse on `C03` despite accurate sub-question split; confirmed `05-B2` (`MMR`) interim retrieval regression (`R@4 0.436` vs `0.575`). |
 | 2026-12-05 | Milestone 1 | Fixed non-fallback HTTP error body redaction in `provider_fallback.py`, added `sparse_embeddings`/`encoder` & error recording parity in `decompose_rag.py`, synced studio/docs/registry. |
+| 2026-12-05 | Phase 4.1 | Config fingerprints now hash dataset paths in their Windows form on every OS, so recorded values are unchanged and Linux can reproduce them. Docs may name the gitignored run files listed in the frozen register. A secret that only starts like a placeholder is no longer skipped by the scanner. `docling-core` is pinned to 2.99.0: a fresh install resolved a newer release that chunks the corpus differently from the frozen qrels. |
 | 2026-12-05 | Milestone 2 | Completed Experiment 04 audit (`DEFER now`; architectural blueprint ready if later authorized) and prerequisite decision matrix in `EXPERIMENT-04-QUERY-REWRITE-AUDIT.md`. |
 | 2026-12-20 | Audit | Reconciled doc checkpoint after `2ddbd99` (labelled 2026-12-05 historical test block, noted Docker daemon stopped on 2026-12-20, separated current-turn vs previously verified results). Audited `05`, `05-B1`, `05-B2` directly from `items.jsonl`/`manifest.json`: all 7 system errors were Groq 429 TPM/TPD (not Qdrant); `05` & `05-B1` recommended `RETRY AFTER FIX` (backup gitignored `eval/results/*/`, start Qdrant, `--no-judge` with Groq generator approval), `05-B2` `DEFER`. |
 | 2026-12-20 | Exp 05 Recovery | Reproduced `01` (31/31), `05-B1` (29/29), `05-B2` (30/30), and `05-replay` (28/28) 100% identically in-memory (zero server, zero LLM). Ran paired permutation tests + BH correction: `05-B2 (MMR)` is a statistically significant chunk regression (`nDCG@4 p_BH=0.0226`) despite higher doc diversity (`p=0.0002`); `05` shows no gain (`R@8 p=0.9997`) + missing `decomposition_error` recording; `05-B1` borderline (`R@8 p=0.0593`, 2× context). Fixed `resume.py` metric wipe on scorer error, `benchmark.py` pending `PASS` skew, and `settings.py` `max_context_chunks >= top_k` validation. |

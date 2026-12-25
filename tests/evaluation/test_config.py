@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import json
+from pathlib import PurePosixPath, PureWindowsPath
+
 import pytest
 import yaml
 
 from archagenticrag.evaluation.config import ConfigError, EvalConfig, load_config
 
 from .conftest import BASELINE_CONFIG
+
+REPO = BASELINE_CONFIG.parents[2]
+PINS = json.loads((REPO / "docs" / "ai-development" / "frozen-artifacts.json").read_text(encoding="utf-8"))["fingerprints"]
 
 
 def test_baseline_config_loads():
@@ -23,6 +29,29 @@ def test_fingerprint_is_stable_and_sensitive(baseline_config_dict):
     assert a.fingerprint() == b.fingerprint()
     baseline_config_dict["system"]["retrieval"]["top_k"] = 8
     assert EvalConfig.model_validate(baseline_config_dict).fingerprint() != a.fingerprint()
+
+
+@pytest.mark.parametrize("flavour", [PurePosixPath, PureWindowsPath], ids=["posix", "windows"])
+@pytest.mark.parametrize("name", PINS)
+def test_recorded_fingerprint_does_not_depend_on_the_path_separator(name, flavour, monkeypatch):
+    """Linux dumps dataset paths with "/", Windows with a backslash; both must give the recorded value."""
+    config = load_config(REPO / name)
+    dump = EvalConfig.model_dump
+
+    def dump_as_other_os(self, **kwargs):
+        data = dump(self, **kwargs)
+        data["dataset"] = {k: str(flavour(PureWindowsPath(v).as_posix())) for k, v in data["dataset"].items()}
+        return data
+
+    monkeypatch.setattr(EvalConfig, "model_dump", dump_as_other_os)
+    assert config.fingerprint() == PINS[name]
+
+
+def test_fingerprint_still_tells_dataset_locations_apart(baseline_config_dict):
+    before = EvalConfig.model_validate(baseline_config_dict).fingerprint()
+    for key in ("path", "corpus_dir"):
+        changed = {**baseline_config_dict, "dataset": {**baseline_config_dict["dataset"], key: "somewhere/else"}}
+        assert EvalConfig.model_validate(changed).fingerprint() != before
 
 
 @pytest.mark.parametrize(

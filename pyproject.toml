@@ -17,6 +17,7 @@ dependencies = [
     "qdrant-client==1.19.1",            # matches the qdrant/qdrant:v1.19.1 server image
     "fastembed==0.8.1",                 # local ONNX embeddings (via langchain-community FastEmbedEmbeddings)
     "docling-slim[convert-core,feat-chunking,format-html]==2.131.0",
+    "docling-core==2.99.0",              # decides the chunk boundaries; the qrels and the baseline index were built with it
     "docutils>=0.23,<0.24",             # PEP reader: reStructuredText -> HTML (Docling has no RST backend)
     "langchain-classic==1.0.8",         # Experiment 03: ContextualCompressionRetriever (moved out of langchain 1.x)
 ]
