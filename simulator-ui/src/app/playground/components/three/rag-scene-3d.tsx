@@ -2,12 +2,20 @@
 
 import { useEffect, useMemo } from "react";
 import { useThree } from "@react-three/fiber";
+import type { GraphPayload } from "../../types";
 import type {
   CameraPreset,
   ExecutionSource,
+  GraphFilterState,
+  GraphSelection,
   Vec3,
   VisualizationPlan,
 } from "../../visualization/types";
+import type { GraphDemoPhase } from "../../visualization/graph-rag-3d";
+import type {
+  AgenticDemoStateSnapshot,
+  AgenticReconstructedState,
+} from "../../visualization/agentic-rag-3d";
 import {
   getConnectedEdgeIds,
   getNeighborNodeIds,
@@ -15,6 +23,9 @@ import {
 import { NaiveRagLaneGuides } from "./naive-rag-lane-guides";
 import { AdvancedRagLaneGuides } from "./advanced-rag-lane-guides";
 import { ModularRagLaneGuides } from "./modular-rag-lane-guides";
+import { GraphRagLaneGuides } from "./graph-rag-lane-guides";
+import { GraphRagKnowledgeGraph3d } from "./graph-rag-knowledge-graph-3d";
+import { AgenticRagLaneGuides } from "./agentic-rag-lane-guides";
 import { RagNode3D } from "./rag-node-3d";
 import { RagEdge3D } from "./rag-edge-3d";
 import { SceneCameraRig } from "./scene-camera-rig";
@@ -25,10 +36,23 @@ interface RagScene3DProps {
   selectedEdgeId: string | null;
   hoveredNodeId: string | null;
   activeNodeIds: string[];
+  activeEdgeIds?: string[];
+  completedNodeIds?: string[];
+  completedEdgeIds?: string[];
+  failedNodeIds?: string[];
   isRunning: boolean;
+  isPlaybackPlaying?: boolean;
+  playbackSpeed?: number;
   executionSource?: ExecutionSource;
   demoActiveNodeIds?: string[];
   demoActiveEdgeIds?: string[];
+  graphPayload?: GraphPayload | null;
+  demoGraphPhase?: GraphDemoPhase;
+  graphSelection?: GraphSelection | null;
+  hoveredGraphEntityId?: string | null;
+  graphFilters?: GraphFilterState;
+  agenticDemoState?: AgenticDemoStateSnapshot | null;
+  agenticReconstructedState?: AgenticReconstructedState | null;
   initialCameraPreset: CameraPreset;
   targetCameraPreset: CameraPreset;
   transitionCounter: number;
@@ -36,6 +60,9 @@ interface RagScene3DProps {
   onSelectEdge: (edgeId: string) => void;
   onHoverNode: (nodeId: string | null) => void;
   onHoverEnd?: (nodeId: string) => void;
+  onSelectGraphEntity?: (id: string) => void;
+  onSelectGraphEdge?: (key: string) => void;
+  onHoverGraphEntity?: (id: string | null) => void;
   onDeselect: () => void;
   onCameraChange: (preset: CameraPreset) => void;
   onContextLost: (reason: string) => void;
@@ -48,10 +75,23 @@ export function RagScene3D({
   selectedEdgeId,
   hoveredNodeId,
   activeNodeIds,
+  activeEdgeIds = [],
+  completedNodeIds = [],
+  completedEdgeIds = [],
+  failedNodeIds = [],
   isRunning,
+  isPlaybackPlaying = false,
+  playbackSpeed = 1,
   executionSource = "static",
   demoActiveNodeIds = [],
   demoActiveEdgeIds = [],
+  graphPayload = null,
+  demoGraphPhase = "all",
+  graphSelection = null,
+  hoveredGraphEntityId = null,
+  graphFilters = { search: "", entityType: "ALL", traversedOnly: false },
+  agenticDemoState = null,
+  agenticReconstructedState = null,
   initialCameraPreset,
   targetCameraPreset,
   transitionCounter,
@@ -59,6 +99,9 @@ export function RagScene3D({
   onSelectEdge,
   onHoverNode,
   onHoverEnd,
+  onSelectGraphEntity,
+  onSelectGraphEdge,
+  onHoverGraphEntity,
   onDeselect,
   onCameraChange,
   onContextLost,
@@ -101,14 +144,42 @@ export function RagScene3D({
     () => getNeighborNodeIds(plan.edges, focusNodeId),
     [plan.edges, focusNodeId]
   );
-  const activeNodeSet = useMemo(() => new Set(activeNodeIds), [activeNodeIds]);
+  const activeNodeSet = useMemo(() => {
+    const set = new Set(activeNodeIds);
+    if (executionSource === "demo") {
+      for (const id of demoActiveNodeIds) {
+        set.add(id);
+      }
+    }
+    return set;
+  }, [activeNodeIds, demoActiveNodeIds, executionSource]);
+
   const demoActiveNodeSet = useMemo(
     () => new Set(demoActiveNodeIds),
     [demoActiveNodeIds]
   );
-  const demoActiveEdgeSet = useMemo(
-    () => new Set(demoActiveEdgeIds),
-    [demoActiveEdgeIds]
+
+  const activeEdgeSet = useMemo(() => {
+    const set = new Set(activeEdgeIds);
+    if (executionSource === "demo") {
+      for (const id of demoActiveEdgeIds) {
+        set.add(id);
+      }
+    }
+    return set;
+  }, [activeEdgeIds, demoActiveEdgeIds, executionSource]);
+
+  const completedNodeSet = useMemo(
+    () => new Set(completedNodeIds),
+    [completedNodeIds]
+  );
+  const completedEdgeSet = useMemo(
+    () => new Set(completedEdgeIds),
+    [completedEdgeIds]
+  );
+  const failedNodeSet = useMemo(
+    () => new Set(failedNodeIds),
+    [failedNodeIds]
   );
 
   const selectedEdgeObj = useMemo(
@@ -120,10 +191,10 @@ export function RagScene3D({
   );
 
   const hasFocus = Boolean(focusNodeId || selectedEdgeObj);
-  const hasDemoFocus =
-    executionSource === "demo" &&
+  const hasActivePlaybackFocus =
+    executionSource !== "static" &&
     !hasFocus &&
-    (demoActiveNodeSet.size > 0 || demoActiveEdgeSet.size > 0);
+    (activeNodeSet.size > 0 || activeEdgeSet.size > 0);
 
   return (
     <>
@@ -164,6 +235,22 @@ export function RagScene3D({
           distance={26}
         />
       )}
+      {plan.source === "graph-3d" && (
+        <pointLight
+          position={[1.5, 6.8, 0]}
+          intensity={0.55}
+          color="#a855f7"
+          distance={28}
+        />
+      )}
+      {plan.source === "agentic-3d" && (
+        <pointLight
+          position={[1.8, 7.2, -1.0]}
+          intensity={0.48}
+          color="#38bdf8"
+          distance={30}
+        />
+      )}
 
       {/* Subtle spatial reference plane & click-to-deselect floor */}
       <gridHelper args={[52, 52, "#1e3a5f", "#0f1f38"]} position={[0, -0.62, 0]} />
@@ -200,19 +287,65 @@ export function RagScene3D({
         />
       )}
 
+      {/* Graph RAG architectural floor bands & central Knowledge Graph 3D arena */}
+      {plan.source === "graph-3d" && (
+        <>
+          <GraphRagLaneGuides
+            nodes={plan.nodes}
+            graphConfig={plan.graphConfig}
+          />
+          <GraphRagKnowledgeGraph3d
+            graph={graphPayload}
+            executionSource={executionSource}
+            isRunning={isRunning}
+            demoGraphPhase={demoGraphPhase}
+            selection={graphSelection}
+            hoveredEntityId={hoveredGraphEntityId}
+            filters={graphFilters}
+            onSelectEntity={(id) => onSelectGraphEntity?.(id)}
+            onSelectEdge={(key) => onSelectGraphEdge?.(key)}
+            onHoverEntity={(id) => onHoverGraphEntity?.(id)}
+          />
+        </>
+      )}
+
+      {/* Agentic RAG architectural floor zones, 3 fixed strategy pads & workflow-local AgentState plate */}
+      {plan.source === "agentic-3d" && (
+        <AgenticRagLaneGuides
+          nodes={plan.nodes}
+          agenticConfig={plan.agenticConfig}
+          activeStrategyAction={
+            executionSource === "demo"
+              ? agenticDemoState?.selectedStrategy ?? null
+              : executionSource === "real"
+              ? agenticReconstructedState?.selectedStrategy ?? null
+              : null
+          }
+          executionSource={executionSource}
+          demoState={agenticDemoState ?? null}
+          reconstructedState={agenticReconstructedState ?? null}
+        />
+      )}
+
       {/* Directional edges */}
       {plan.edges.map((edge) => {
         const sourcePos = positionById[edge.source];
         const targetPos = positionById[edge.target];
         if (!sourcePos || !targetPos) return null;
         const isEdgeSelected = selectedEdgeId === edge.id;
+        const isActivePlaybackEdge =
+          executionSource !== "static" && activeEdgeSet.has(edge.id);
         const isDemoActive =
-          executionSource === "demo" && demoActiveEdgeSet.has(edge.id);
+          executionSource === "demo" && activeEdgeSet.has(edge.id);
+        const isCompletedPlaybackEdge =
+          executionSource !== "static" &&
+          !isActivePlaybackEdge &&
+          completedEdgeSet.has(edge.id);
         const isHighlighted = connectedEdgeIds.has(edge.id) || isEdgeSelected;
         const isDimmed = hasFocus
           ? !isHighlighted
-          : hasDemoFocus
-          ? !isDemoActive
+          : hasActivePlaybackFocus
+          ? !isActivePlaybackEdge && !isDemoActive
           : false;
         return (
           <RagEdge3D
@@ -226,8 +359,15 @@ export function RagScene3D({
             isRunning={isRunning}
             executionSource={executionSource}
             isDemoActive={isDemoActive}
+            isActivePlaybackEdge={isActivePlaybackEdge}
+            isCompletedPlaybackEdge={isCompletedPlaybackEdge}
+            isPlaybackPlaying={isPlaybackPlaying}
+            playbackSpeed={playbackSpeed}
             hideUnfocusedLabel={
-              plan.source === "advanced-3d" || plan.source === "modular-3d"
+              plan.source === "advanced-3d" ||
+              plan.source === "modular-3d" ||
+              plan.source === "graph-3d" ||
+              plan.source === "agentic-3d"
             }
             onSelect={onSelectEdge}
           />
@@ -242,12 +382,23 @@ export function RagScene3D({
           selectedEdgeObj?.source === node.id ||
           selectedEdgeObj?.target === node.id;
         const isNeighbor = neighborNodeIds.has(node.id) || Boolean(isEdgeEndpoint);
+        const isActiveStep =
+          executionSource !== "static" && activeNodeSet.has(node.id);
         const isDemoActive =
-          executionSource === "demo" && demoActiveNodeSet.has(node.id);
+          executionSource === "demo" &&
+          (demoActiveNodeSet.has(node.id) || activeNodeSet.has(node.id));
+        const isFailedPlaybackNode =
+          executionSource !== "static" && failedNodeSet.has(node.id);
+        const isCompletedPlaybackNode =
+          executionSource !== "static" &&
+          !isActiveStep &&
+          !isDemoActive &&
+          !isFailedPlaybackNode &&
+          completedNodeSet.has(node.id);
         const isDimmed = hasFocus
           ? !isSelected && !isHovered && !isNeighbor
-          : hasDemoFocus
-          ? !isDemoActive
+          : hasActivePlaybackFocus
+          ? !isActiveStep && !isDemoActive && !isFailedPlaybackNode
           : false;
         return (
           <RagNode3D
@@ -257,10 +408,13 @@ export function RagScene3D({
             isHovered={isHovered}
             isNeighbor={isNeighbor}
             isDimmed={isDimmed}
-            isActiveStep={activeNodeSet.has(node.id)}
+            isActiveStep={isActiveStep}
             isRunning={isRunning}
             executionSource={executionSource}
             isDemoActive={isDemoActive}
+            isCompletedPlaybackNode={isCompletedPlaybackNode}
+            isFailedPlaybackNode={isFailedPlaybackNode}
+            isPlaybackPlaying={isPlaybackPlaying}
             onSelect={onSelectNode}
             onHover={onHoverNode}
             onHoverEnd={onHoverEnd}

@@ -2,7 +2,11 @@
 
 import { useMemo } from "react";
 import type { StrategyId, TraceEvent, TraceStatus } from "../types";
-import type { ModularPlanConfig, VisualizationPlan } from "../visualization/types";
+import type {
+  ExecutionSource,
+  ModularPlanConfig,
+  VisualizationPlan,
+} from "../visualization/types";
 import {
   buildVisualizationPlan,
   deriveNodeStatuses,
@@ -45,6 +49,13 @@ export function ArchitectureDiagram({
   selectedNodeId = null,
   selectedEdgeId = null,
   hoveredNodeId = null,
+  activeNodeIds = [],
+  activeEdgeIds = [],
+  completedNodeIds = [],
+  failedNodeIds = [],
+  executionSource = "static",
+  isPlaybackPlaying = false,
+  playbackSpeed = 1,
   onSelectNode,
   onSelectEdge,
   onHoverNode,
@@ -57,6 +68,13 @@ export function ArchitectureDiagram({
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
   hoveredNodeId?: string | null;
+  activeNodeIds?: string[];
+  activeEdgeIds?: string[];
+  completedNodeIds?: string[];
+  failedNodeIds?: string[];
+  executionSource?: ExecutionSource;
+  isPlaybackPlaying?: boolean;
+  playbackSpeed?: number;
   onSelectNode?: (nodeId: string) => void;
   onSelectEdge?: (edgeId: string) => void;
   onHoverNode?: (nodeId: string | null) => void;
@@ -88,6 +106,22 @@ export function ArchitectureDiagram({
     () => getConnectedEdgeIds(plan.edges, focusNodeId),
     [plan.edges, focusNodeId]
   );
+
+  const activeNodeSet = useMemo(() => new Set(activeNodeIds), [activeNodeIds]);
+  const activeEdgeSet = useMemo(() => new Set(activeEdgeIds), [activeEdgeIds]);
+  const completedNodeSet = useMemo(
+    () => new Set(completedNodeIds),
+    [completedNodeIds]
+  );
+  const failedNodeSet = useMemo(() => new Set(failedNodeIds), [failedNodeIds]);
+  const isPlaybackActiveMode = executionSource !== "static";
+  const hasActivePlayback =
+    isPlaybackActiveMode &&
+    (activeNodeIds.length > 0 ||
+      activeEdgeIds.length > 0 ||
+      completedNodeIds.length > 0 ||
+      failedNodeIds.length > 0);
+  const pulseDuration = `${Math.max(0.4, 1.4 / Math.max(0.5, playbackSpeed))}s`;
 
   const interactive = Boolean(onSelectNode || onSelectEdge || onHoverNode);
 
@@ -161,12 +195,16 @@ export function ArchitectureDiagram({
           }
 
           const isEdgeSelected = selectedEdgeId === edge.id;
-          const isHighlighted = isEdgeSelected || connectedEdgeIds.has(edge.id);
+          const isActiveEdge = isPlaybackActiveMode && activeEdgeSet.has(edge.id);
+          const isHighlighted =
+            isActiveEdge || isEdgeSelected || connectedEdgeIds.has(edge.id);
           const edgeAriaLabel = `${from.label} to ${to.label}${edge.label ? ` (${edge.label})` : ""}`;
 
           return (
             <g
               key={edge.id}
+              data-active-edge={isActiveEdge ? "true" : undefined}
+              opacity={hasActivePlayback && !isHighlighted ? 0.48 : 1}
               onClick={onSelectEdge ? () => onSelectEdge(edge.id) : undefined}
               role={onSelectEdge ? "button" : undefined}
               tabIndex={onSelectEdge ? 0 : undefined}
@@ -207,7 +245,7 @@ export function ArchitectureDiagram({
                 d={d}
                 fill="none"
                 stroke={isHighlighted ? "#06b6d4" : "currentColor"}
-                strokeWidth={isHighlighted ? 2.6 : 1.75}
+                strokeWidth={isActiveEdge ? 3.0 : isHighlighted ? 2.6 : 1.75}
                 strokeDasharray={edge.dashed ? "5 4" : undefined}
                 markerEnd={
                   isHighlighted
@@ -215,6 +253,18 @@ export function ArchitectureDiagram({
                     : `url(#arrow-${strategy})`
                 }
               />
+              {isActiveEdge && isPlaybackPlaying && !isRunning && (
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="#22d3ee"
+                  strokeWidth={2.5}
+                  strokeDasharray="6 6"
+                  opacity={0.85}
+                  className="pointer-events-none motion-safe:animate-pulse"
+                  style={{ animationDuration: pulseDuration }}
+                />
+              )}
               {edge.label && (
                 <text
                   x={lx}
@@ -237,16 +287,53 @@ export function ArchitectureDiagram({
         {plan.nodes.map((node) => {
           const w = node.position2d.w ?? 140;
           const h = node.position2d.h ?? 56;
+          const isActiveStep = isPlaybackActiveMode && activeNodeSet.has(node.id);
+          const isFailedStep = isPlaybackActiveMode && failedNodeSet.has(node.id);
+          const isCompletedStep =
+            isPlaybackActiveMode &&
+            !isActiveStep &&
+            !isFailedStep &&
+            completedNodeSet.has(node.id);
           const st = providedPlan ? node.status : node.status ?? statusByNode?.[node.id];
-          const style = statusStyles(st, isRunning);
+          const style = statusStyles(isFailedStep && !st ? "error" : st, isRunning);
           const isSelected = selectedNodeId === node.id;
           const isHovered = hoveredNodeId === node.id;
-          const stroke = isSelected ? "#06b6d4" : isHovered ? "#38bdf8" : style.stroke;
-          const strokeWidth = isSelected ? 2.75 : isHovered ? 2.25 : st || isRunning ? 2 : 1.25;
+          const fill =
+            isCompletedStep && !st && !isRunning
+              ? "rgba(16, 185, 129, 0.10)"
+              : style.fill;
+          const stroke = isSelected
+            ? "#06b6d4"
+            : isFailedStep
+            ? "#ef4444"
+            : isActiveStep
+            ? "#06b6d4"
+            : isHovered
+            ? "#38bdf8"
+            : isCompletedStep && !st && !isRunning
+            ? "#10b981"
+            : style.stroke;
+          const strokeWidth =
+            isSelected || isActiveStep || isFailedStep
+              ? 2.75
+              : isHovered
+              ? 2.25
+              : st || isCompletedStep || isRunning
+              ? 2
+              : 1.25;
+          const dimNode =
+            hasActivePlayback &&
+            !isActiveStep &&
+            !isCompletedStep &&
+            !isFailedStep &&
+            !isSelected;
 
           return (
             <g
               key={node.id}
+              data-active-step={isActiveStep ? "true" : undefined}
+              data-completed-step={isCompletedStep ? "true" : undefined}
+              opacity={dimNode ? 0.62 : 1}
               transform={`translate(${node.position2d.x}, ${node.position2d.y})`}
               className={
                 interactive
@@ -271,6 +358,55 @@ export function ArchitectureDiagram({
                   : undefined
               }
             >
+              {isActiveStep && (
+                <rect
+                  x={-5}
+                  y={-5}
+                  width={w + 10}
+                  height={h + 10}
+                  rx={13}
+                  fill="none"
+                  stroke="#06b6d4"
+                  strokeWidth={2}
+                  opacity={0.85}
+                  className={
+                    isPlaybackPlaying && !isRunning
+                      ? "motion-safe:animate-pulse"
+                      : undefined
+                  }
+                  style={
+                    isPlaybackPlaying && !isRunning
+                      ? { animationDuration: pulseDuration }
+                      : undefined
+                  }
+                />
+              )}
+              {isFailedStep && (
+                <rect
+                  x={-4}
+                  y={-4}
+                  width={w + 8}
+                  height={h + 8}
+                  rx={12}
+                  fill="none"
+                  stroke="#ef4444"
+                  strokeWidth={2}
+                  opacity={0.9}
+                />
+              )}
+              {isCompletedStep && (
+                <rect
+                  x={-3}
+                  y={-3}
+                  width={w + 6}
+                  height={h + 6}
+                  rx={11}
+                  fill="none"
+                  stroke="#10b981"
+                  strokeWidth={1.5}
+                  opacity={0.65}
+                />
+              )}
               {isSelected && (
                 <rect
                   x={-3}
@@ -290,7 +426,7 @@ export function ArchitectureDiagram({
                 width={w}
                 height={h}
                 rx={10}
-                fill={style.fill}
+                fill={fill}
                 stroke={stroke}
                 strokeWidth={strokeWidth}
               />

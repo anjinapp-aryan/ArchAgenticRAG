@@ -16,7 +16,8 @@ export function AgentTracePanel({
   maxIterations?: number;
   maxLlmCalls?: number;
 }) {
-  const iterations = Math.max(1, ...trace.map((t) => t.iteration || 0));
+  const iterations =
+    trace.length > 0 ? Math.max(0, ...trace.map((t) => t.iteration || 0)) : 0;
   const retrievalAttempts = countRetrievalAttempts(trace);
   const maxLatency = Math.max(1, ...trace.map((t) => t.latency_ms || 0));
 
@@ -54,10 +55,10 @@ export function AgentTracePanel({
                 ? AlertTriangle
                 : ev.status === "retried"
                 ? RotateCw
+                : ev.step === "loop_guard" || ev.step === "budget_guard"
+                ? ShieldAlert
                 : ev.status === "skipped" || ev.status === "fallback"
                 ? SkipForward
-                : ev.step === "loop_guard"
-                ? ShieldAlert
                 : CheckCircle2;
 
             const iconColor =
@@ -65,7 +66,10 @@ export function AgentTracePanel({
                 ? "text-red-500"
                 : ev.status === "retried"
                 ? "text-blue-500"
-                : ev.status === "skipped" || ev.status === "fallback"
+                : ev.step === "loop_guard" ||
+                  ev.step === "budget_guard" ||
+                  ev.status === "skipped" ||
+                  ev.status === "fallback"
                 ? "text-amber-500"
                 : "text-emerald-500";
 

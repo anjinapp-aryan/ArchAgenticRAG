@@ -1,0 +1,111 @@
+{
+  "phase": "3D-06",
+  "timestamp_utc": "2026-12-24T15:01:08Z",
+  "checks": {
+    "01_agentic_2d_default": {
+      "passed": true,
+      "detail": "Agentic RAG 2D SVG rendered 7 stage nodes cleanly"
+    },
+    "02_agentic_3d_full": {
+      "passed": true,
+      "detail": "WebGL canvas 873x460, 9 nodes / 11 connections, badge='STATIC ARCHITECTURE', load=1514.1ms"
+    },
+    "03_agentic_3d_orchestrator": {
+      "passed": true,
+      "detail": "Orchestrator preset focused Corpus Setup + Analyze Query (629.0ms)"
+    },
+    "04_agentic_3d_loop_preset": {
+      "passed": true,
+      "detail": "Retry Loop preset focused Select -> Retrieve -> Grade -> Rewrite cycle (616.5ms)"
+    },
+    "05_agentic_3d_strategy_dispatch": {
+      "passed": true,
+      "detail": "Strategy Hub preset focused 3 fixed retrieval actions (dense, mmr, hybrid_rrf) (620.0ms)"
+    },
+    "06_agentic_3d_guardrails_state": {
+      "passed": true,
+      "detail": "Guardrails preset focused Grade Evidence, Loop Guard, and Generate (612.4ms)"
+    },
+    "07_agentic_3d_demo_retry_loop": {
+      "passed": true,
+      "detail": "Demo mode active (badge='DEMO / SIMULATED'), stepped to 6/9 Rewrite Query (Retried)"
+    },
+    "08_agentic_3d_router_inspector": {
+      "passed": true,
+      "detail": "grade_evidence selected; Conditional Routing & Branch Inspector displayed decision=INSUFFICIENT, score=0.45, and outgoing branch states"
+    },
+    "09_agentic_3d_tool_action_inspector": {
+      "passed": true,
+      "detail": "retrieve selected; Strategy Action Dispatch displayed 3 fixed actions (dense, mmr, hybrid_rrf) and 'No @tool registry' boundary"
+    },
+    "10_agentic_3d_state_timeline_panel": {
+      "passed": true,
+      "detail": "Timeline step 8 clicked (265.6ms) -> 8/9; State, Timeline, and Guardrails & Telemetry panels all verified (Tool Registry Calls=N/A)"
+    },
+    "11_agentic_3d_2d_roundtrip": {
+      "passed": true,
+      "detail": "3D -> 2D (grade selected) -> 3D (grade_evidence + step 5/9 preserved) in 573.4ms"
+    },
+    "12_agentic_3d_real_error": {
+      "passed": true,
+      "detail": "Real HTTP 422 surfaced cleanly (badge='REAL EXECUTION \u00b7 ERROR', state='error', 0 steps with zero demo leak)"
+    },
+    "13_agentic_3d_cancel": {
+      "passed": true,
+      "detail": "Started Agentic run (REAL EXECUTION \u00b7 RUNNING), clicked Cancel mid-flight, surfaced 'Execution cancelled by user.' cleanly"
+    },
+    "14_naive_3d_regression": {
+      "passed": true,
+      "detail": "Naive RAG 3D mounted cleanly (9 nodes \u00b7 9 connections)"
+    },
+    "15_advanced_3d_regression": {
+      "passed": true,
+      "detail": "Advanced RAG 3D mounted cleanly (11 nodes \u00b7 12 connections)"
+    },
+    "16_modular_3d_regression": {
+      "passed": true,
+      "detail": "Modular RAG 3D mounted cleanly (13 nodes \u00b7 15 connections)"
+    },
+    "17_graph_3d_regression": {
+      "passed": true,
+      "detail": "Graph RAG 3D mounted cleanly (10 nodes \u00b7 10 connections)"
+    },
+    "18_zero_page_and_console_errors": {
+      "passed": true,
+      "detail": "0 page errors, 0 unexpected console errors"
+    }
+  },
+  "performance_ms": {
+    "initial_3d_scene_load_ms": 1514.1,
+    "preset_orchestrator_click_ms": 629.0,
+    "preset_loop_click_ms": 616.5,
+    "preset_strategy_click_ms": 620.0,
+    "preset_guardrails_click_ms": 612.4,
+    "timeline_step_click_ms": 265.6,
+    "roundtrip_3d_2d_3d_ms": 573.4
+  },
+  "screenshots": {
+    "01_agentic_2d_default": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\01-agentic-2d-default.png",
+    "02_agentic_3d_full": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\02-agentic-3d-full.png",
+    "03_agentic_3d_orchestrator": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\03-agentic-3d-orchestrator.png",
+    "04_agentic_3d_loop_preset": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\04-agentic-3d-loop-preset.png",
+    "05_agentic_3d_strategy_dispatch": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\05-agentic-3d-strategy-dispatch.png",
+    "06_agentic_3d_guardrails_state": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\06-agentic-3d-guardrails-state.png",
+    "07_agentic_3d_demo_retry_loop": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\07-agentic-3d-demo-retry-loop.png",
+    "08_agentic_3d_router_inspector": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\08-agentic-3d-router-inspector.png",
+    "09_agentic_3d_tool_action_inspector": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\09-agentic-3d-tool-action-inspector.png",
+    "10_agentic_3d_state_timeline_panel": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\10-agentic-3d-state-timeline-panel.png",
+    "11_agentic_3d_2d_roundtrip": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\11-agentic-3d-2d-roundtrip.png",
+    "12_agentic_3d_real_error": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\12-agentic-3d-real-error.png",
+    "13_agentic_3d_cancel": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\13-agentic-3d-cancel.png",
+    "14_naive_3d_regression": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\14-naive-3d-regression.png",
+    "15_advanced_3d_regression": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\15-advanced-3d-regression.png",
+    "16_modular_3d_regression": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\16-modular-3d-regression.png",
+    "17_graph_3d_regression": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-06\\17-graph-3d-regression.png"
+  },
+  "page_errors": [],
+  "unexpected_console_errors": [],
+  "expected_error_test_console_logs": [
+    "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+  ]
+}

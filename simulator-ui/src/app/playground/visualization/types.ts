@@ -1,4 +1,4 @@
-import type { StrategyId, TraceEvent, TraceStatus } from "../types";
+import type { GraphPayload, StrategyId, TraceEvent, TraceStatus } from "../types";
 
 export type RendererMode = "2d" | "3d";
 
@@ -27,7 +27,16 @@ export type EdgeSemanticRole =
   | "semantic-search"
   | "fuse"
   | "rerank"
-  | "bypass-rerank";
+  | "bypass-rerank"
+  | "graph-index"
+  | "graph-traverse"
+  | "graph-backfill"
+  | "route-direct"
+  | "route-retrieve"
+  | "strategy-dispatch"
+  | "evidence-grade"
+  | "rewrite-loop"
+  | "guardrail-stop";
 
 export type NodeCategory =
   | "source"
@@ -41,7 +50,18 @@ export type NodeCategory =
 
 export type EdgeKind = "primary" | "retry" | "branch";
 
-export type PlaybackStatus = "idle" | "playing" | "paused" | "completed";
+export type PlaybackStatus =
+  | "idle"
+  | "ready"
+  | "playing"
+  | "paused"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type PlaybackSpeed = 0.5 | 1 | 2 | 4;
+
+export type PlaybackOutcome = "completed" | "failed" | "cancelled";
 
 export type Vec3 = [number, number, number];
 
@@ -183,6 +203,65 @@ export interface ExecutionMetricsSnapshot {
   beforeAfterCandidateMethod?: string | null;
   beforeAfterFinalMethod?: string | null;
   advancedRerankerActive?: boolean | null;
+  /** Graph RAG real & honestly-unavailable metrics (null means unavailable from backend). */
+  graphNodesCount?: number | null;
+  graphEdgesCount?: number | null;
+  graphChunksIndexed?: number | null;
+  graphCacheHit?: boolean | null;
+  graphExtractor?: string | null;
+  graphQueryEntitiesCount?: number | null;
+  graphMatchedSeedsCount?: number | null;
+  graphTraversedNodesCount?: number | null;
+  graphTraversedEdgesCount?: number | null;
+  graphIndexLatencyMs?: number | null;
+  graphCommunityCount?: number | null;
+  /** Agentic RAG real & honestly-unavailable metrics (null means unavailable from backend). */
+  agenticIterations?: number | null;
+  agenticRetrievalAttempts?: number | null;
+  agenticRewriteCount?: number | null;
+  agenticGuardrailStops?: number | null;
+  agenticErrorCount?: number | null;
+  agenticExecutedNodesCount?: number | null;
+  agenticDecisionLatencyMs?: number | null;
+  agenticSelectedStrategy?: string | null;
+  agenticLatestGradeScore?: number | null;
+  agenticTerminationReason?: string | null;
+  agenticDirectAnswer?: boolean | null;
+  agenticToolCallCount?: number | null;
+}
+
+export interface AgenticPlanConfig {
+  maxIterations?: number;
+  maxLlmCalls?: number;
+  timeoutS?: number;
+  topK?: number;
+  corpusMode?: string;
+  embeddingModel?: string;
+  chunkMaxTokens?: number;
+  model?: string;
+  provider?: string;
+}
+
+export interface GraphPlanConfig {
+  extractor?: string;
+  maxChunks?: number;
+  hops?: number;
+  maxNodes?: number;
+  hybridBackfill?: boolean;
+  corpusMode?: string;
+  topK?: number;
+  model?: string;
+  provider?: string;
+}
+
+export type GraphSelection =
+  | { kind: "entity"; id: string }
+  | { kind: "edge"; key: string };
+
+export interface GraphFilterState {
+  search: string;
+  entityType: string;
+  traversedOnly: boolean;
 }
 
 export interface VisualizationPlan {
@@ -199,10 +278,14 @@ export interface VisualizationPlan {
     | "sample-3d-naive"
     | "naive-3d"
     | "advanced-3d"
-    | "modular-3d";
+    | "modular-3d"
+    | "graph-3d"
+    | "agentic-3d";
   executionSource?: ExecutionSource;
   advancedConfig?: AdvancedPlanConfig;
   modularConfig?: ModularPlanConfig;
+  graphConfig?: GraphPlanConfig;
+  agenticConfig?: AgenticPlanConfig;
 }
 
 export interface VisualizationState {
@@ -216,7 +299,11 @@ export interface VisualizationState {
   selected: SelectedComponent | null;
   hoveredNodeId: string | null;
   playback: PlaybackState;
+  executionOutcome?: PlaybackOutcome | null;
   metrics: ExecutionMetricsSnapshot | null;
+  graphPayload: GraphPayload | null;
+  graphSelection: GraphSelection | null;
+  graphFilters: GraphFilterState;
   webglError: string | null;
   /** Decoupled per-architecture 3D camera state preserved across 2D <-> 3D switches. */
   cameraStates: Partial<Record<StrategyId, CameraPreset>>;

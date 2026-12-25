@@ -1,0 +1,105 @@
+{
+  "phase": "3D-07",
+  "timestamp_utc": "2026-12-25T04:25:19Z",
+  "api_url": "http://127.0.0.1:8019",
+  "ui_url": "http://127.0.0.1:3104/playground",
+  "checks": {
+    "01_naive_2d_demo_playback": {
+      "passed": true,
+      "detail": "pos=2 / 9, active_svg_nodes=1, active_svg_edges=1"
+    },
+    "02_naive_3d_demo_playback": {
+      "passed": true,
+      "detail": "preserved_pos=2 / 9 (from 2 / 9), controls=True, canvas=873x460, switch=1332.7ms"
+    },
+    "03_advanced_3d_playback_speed": {
+      "passed": true,
+      "detail": "2x=true, 4x=true, scrub_fwd=7 / 9, scrub_bwd=3 / 9, restart=1 / 9, final=3 / 9"
+    },
+    "04_modular_2d_playback": {
+      "passed": true,
+      "detail": "after_2_next=3 / 8, after_prev=2 / 8, active_svg_nodes=1, active_svg_edges=1"
+    },
+    "05_modular_3d_playback": {
+      "passed": true,
+      "detail": "preserved_pos=2 / 8, active_node_preserved=True, switch=489.3ms"
+    },
+    "06_graph_3d_playback": {
+      "passed": true,
+      "detail": "paused=Paused, resumed=Playing, scrubbed_pos=5 / 8"
+    },
+    "07_agentic_2d_playback": {
+      "passed": true,
+      "detail": "pos=6 / 9, active_svg_nodes=1, active_svg_edges=2"
+    },
+    "08_agentic_3d_playback_paused": {
+      "passed": true,
+      "detail": "preserved_pos=6 / 9, status=Paused, metadata_json_open=True, switch=550.9ms"
+    },
+    "09_static_mode_idle": {
+      "passed": true,
+      "detail": "status=Idle, pos=0 / 0, all_transport_disabled=True"
+    },
+    "10_real_failed_state": {
+      "passed": true,
+      "detail": "http_status=422, status=Failed, pos=0 / 0, extra_run_calls=0"
+    },
+    "11_real_cancelled_state": {
+      "passed": true,
+      "detail": "status=Cancelled, pos=0 / 0, notice_visible=True"
+    },
+    "12_zero_backend_calls_during_demo_playback_and_toggles": {
+      "passed": true,
+      "detail": "demo_static_ui_run_calls=0"
+    },
+    "13_zero_page_and_unexpected_console_errors": {
+      "passed": true,
+      "detail": "page_errors=0, unexpected_console_errors=0, expected_422_logs=1"
+    }
+  },
+  "performance_ms": {
+    "initial_playground_load_ms": 5550.8,
+    "naive_2d_to_3d_switch_ms": 1332.7,
+    "modular_2d_to_3d_switch_ms": 489.3,
+    "agentic_2d_to_3d_switch_ms": 550.9
+  },
+  "network_requests": {
+    "total_playground_run_requests": 2,
+    "playground_run_during_demo_static_ui_checks": 0,
+    "events": [
+      {
+        "phase": "10_real_failed_state",
+        "method": "POST",
+        "url": "http://127.0.0.1:3104/api/playground/run"
+      },
+      {
+        "phase": "11_real_cancelled_state",
+        "method": "POST",
+        "url": "http://127.0.0.1:3104/api/playground/run"
+      }
+    ]
+  },
+  "errors": {
+    "page_errors": [],
+    "unexpected_console_errors": [],
+    "expected_console_errors": [
+      {
+        "phase": "10_real_failed_state",
+        "message": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      }
+    ]
+  },
+  "screenshots": {
+    "01_naive_2d_demo_playback": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\01-naive-2d-demo-playback.png",
+    "02_naive_3d_demo_playback": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\02-naive-3d-demo-playback.png",
+    "03_advanced_3d_playback_speed": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\03-advanced-3d-playback-speed.png",
+    "04_modular_2d_playback": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\04-modular-2d-playback.png",
+    "05_modular_3d_playback": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\05-modular-3d-playback.png",
+    "06_graph_3d_playback": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\06-graph-3d-playback.png",
+    "07_agentic_2d_playback": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\07-agentic-2d-playback.png",
+    "08_agentic_3d_playback_paused": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\08-agentic-3d-playback-paused.png",
+    "09_static_mode_idle": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\09-static-mode-idle.png",
+    "10_real_failed_state": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\10-real-failed-state.png",
+    "11_real_cancelled_state": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-07\\11-real-cancelled-state.png"
+  }
+}

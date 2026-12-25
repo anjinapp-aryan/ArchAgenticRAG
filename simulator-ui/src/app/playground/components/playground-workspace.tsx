@@ -50,6 +50,7 @@ import {
   getModularCompatibilityWarnings,
 } from "../helpers";
 import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
+import type { AgenticPlanConfig, PlaybackOutcome } from "../visualization/types";
 import { buildExecutionId, toMetricsSnapshot } from "../visualization/plans";
 import { AgentTracePanel } from "./agent-trace-panel";
 import { ArchitectureRenderer } from "./architecture-renderer";
@@ -166,21 +167,45 @@ export function PlaygroundWorkspace() {
     [strategies, strategy]
   );
 
+  const activeResult = useMemo(
+    () => (result?.strategy === strategy ? result : null),
+    [result, strategy]
+  );
+
+  const executionOutcome = useMemo<PlaybackOutcome | null>(() => {
+    if (isRunning) return null;
+    if (errorMessage === "Execution cancelled by user.") return "cancelled";
+    if (errorMessage || activeResult?.error) return "failed";
+    if (activeResult) return "completed";
+    return null;
+  }, [isRunning, errorMessage, activeResult]);
+
   // Keep shared visualization store synchronized from the single execution owner.
   useEffect(() => {
     setVizArchitectureId(strategy);
   }, [strategy, setVizArchitectureId]);
 
   useEffect(() => {
-    const activeResult = result?.strategy === strategy ? result : null;
+    const singleRunning = mode === "single" ? isRunning : false;
+    const syncedOutcome: PlaybackOutcome | null = singleRunning
+      ? null
+      : mode === "single"
+      ? executionOutcome
+      : activeResult?.error
+      ? "failed"
+      : activeResult
+      ? "completed"
+      : null;
     syncVizExecution({
       architectureId: strategy,
       executionId: buildExecutionId(activeResult),
-      isRunning: mode === "single" ? isRunning : false,
+      isRunning: singleRunning,
       events: activeResult?.trace ?? [],
       metrics: toMetricsSnapshot(activeResult),
+      graphPayload: activeResult?.graph ?? null,
+      executionOutcome: syncedOutcome,
     });
-  }, [strategy, result, isRunning, mode, syncVizExecution]);
+  }, [strategy, activeResult, isRunning, mode, executionOutcome, syncVizExecution]);
 
   const configuredProviders = useMemo(
     () => (meta?.providers || []).filter((p) => p.configured),
@@ -202,6 +227,35 @@ export function PlaygroundWorkspace() {
         corpusMode,
       }),
     [modRetriever, modTransform, modReranker, modContext, advCandidateK, topK, corpusMode]
+  );
+
+  const agenticConfig = useMemo<AgenticPlanConfig | undefined>(
+    () =>
+      strategy === "agentic"
+        ? {
+            maxIterations: agentMaxIter,
+            maxLlmCalls: agentMaxCalls,
+            timeoutS,
+            topK: Number(topK),
+            corpusMode,
+            embeddingModel,
+            chunkMaxTokens: Number(chunkMaxTokens),
+            model: model || undefined,
+            provider: provider || undefined,
+          }
+        : undefined,
+    [
+      strategy,
+      agentMaxIter,
+      agentMaxCalls,
+      timeoutS,
+      topK,
+      corpusMode,
+      embeddingModel,
+      chunkMaxTokens,
+      model,
+      provider,
+    ]
   );
 
   useEffect(() => {
@@ -1024,9 +1078,14 @@ export function PlaygroundWorkspace() {
             <ArchitectureRenderer
               strategy={strategy}
               strategyMeta={activeMeta}
-              trace={result?.strategy === strategy ? result.trace : []}
+              trace={activeResult ? activeResult.trace : []}
               isRunning={isRunning}
-              executionError={errorMessage || (result?.strategy === strategy ? result.error : null)}
+              executionError={errorMessage || (activeResult ? activeResult.error : null)}
+              executionOutcome={
+                strategy === activeResult?.strategy || errorMessage
+                  ? executionOutcome
+                  : null
+              }
               modularConfig={
                 strategy === "modular"
                   ? {
@@ -1057,6 +1116,31 @@ export function PlaygroundWorkspace() {
                       topK: Number(topK),
                     }
                   : undefined
+              }
+              graphConfig={
+                strategy === "graph"
+                  ? {
+                      extractor: graphExtractor,
+                      maxChunks: Number(graphMaxChunks),
+                      hops: Number(graphHops),
+                      maxNodes: 18,
+                      hybridBackfill: graphBackfill,
+                      corpusMode,
+                      topK: Number(topK),
+                      model: model || undefined,
+                      provider: provider || undefined,
+                    }
+                  : undefined
+              }
+              agenticConfig={agenticConfig}
+              query={result?.strategy === strategy ? result.query : query}
+              effectiveQueries={
+                result?.strategy === strategy ? result.effective_queries : []
+              }
+              graphPayload={
+                strategy === "graph" && result?.strategy === "graph"
+                  ? result.graph ?? null
+                  : null
               }
               onToggleAdvancedReranker={
                 strategy === "advanced" ? setAdvUseReranker : undefined

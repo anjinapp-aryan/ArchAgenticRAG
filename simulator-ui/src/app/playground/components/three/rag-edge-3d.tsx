@@ -25,6 +25,10 @@ interface RagEdge3DProps {
   isRunning: boolean;
   executionSource?: ExecutionSource;
   isDemoActive?: boolean;
+  isActivePlaybackEdge?: boolean;
+  isCompletedPlaybackEdge?: boolean;
+  isPlaybackPlaying?: boolean;
+  playbackSpeed?: number;
   hideUnfocusedLabel?: boolean;
   onSelect: (edgeId: string) => void;
 }
@@ -50,6 +54,10 @@ export function RagEdge3D({
   isRunning,
   executionSource = "static",
   isDemoActive = false,
+  isActivePlaybackEdge = false,
+  isCompletedPlaybackEdge = false,
+  isPlaybackPlaying = false,
+  playbackSpeed = 1,
   hideUnfocusedLabel = false,
   onSelect,
 }: RagEdge3DProps) {
@@ -76,6 +84,8 @@ export function RagEdge3D({
 
   const isExplicitInactive = edge.active === false;
   const isModularEdge = edge.metadata?.isModularEdge === true;
+  const isGraphEdge = edge.metadata?.isGraphEdge === true;
+  const isAgenticEdge = edge.metadata?.isAgenticEdge === true;
   const isIndexLink = edge.metadata?.isIndexLink === true;
   const isBypassEdge = edge.semanticRole === "bypass-rerank";
   const isActiveBypass =
@@ -91,11 +101,13 @@ export function RagEdge3D({
     (edge.metadata?.isPassthrough === true ||
       edge.semanticRole === "passthrough" ||
       edge.semanticRole === "keyword-search");
+  const isAgenticDashed = isAgenticEdge && Boolean(edge.dashed);
   const renderDashed =
     isExplicitInactive ||
     isBypassEdge ||
     isDisabledRerankEdge ||
-    isPassthroughEdge;
+    isPassthroughEdge ||
+    isAgenticDashed;
 
   const { curve, arrowPosition, arrowQuaternion, midPoint, dashSegments } =
     useMemo(() => {
@@ -104,7 +116,11 @@ export function RagEdge3D({
 
       // Route converging edges cleanly onto the upper-back (indexing) and lower-front (query)
       // rings of the Shared Bi-Encoder Junction so tubes never collide or overlap.
-      if (isIndexLink) {
+      if (isGraphEdge && isIndexLink) {
+        // kg_store -> bfs_traversal: exit front of kg_store and enter back of bfs_traversal
+        start.z += 0.56;
+        end.z -= 0.56;
+      } else if (isIndexLink) {
         start.z += 0.52;
         if (targetPos[2] > 0.5) {
           // Route modular vector_store -> mmr/hybrid around the right side of inactive slots
@@ -171,13 +187,33 @@ export function RagEdge3D({
       const distance = start.distanceTo(end);
       const mid = start.clone().lerp(end, 0.5);
 
-      if (isIndexLink) {
+      if (isGraphEdge && isIndexLink) {
+        // Route cleanly around the right side of the KG arena so its arc and label never cover central entities
+        mid.x += 5.4;
+        mid.y += 1.4;
+      } else if (isIndexLink) {
         if (targetPos[2] > 0.5) {
           mid.x += targetPos[2] > 3.0 ? 1.55 : 1.25;
           mid.y += 0.5;
         } else {
           mid.y += 0.36;
         }
+      } else if (edge.semanticRole === "graph-backfill") {
+        // Sweep gently along the optional backfill pad above floor level
+        mid.y += 0.24;
+        mid.x += 0.42;
+        mid.z += 0.32;
+      } else if (edge.semanticRole === "graph-traverse") {
+        if (edge.target === "context_assembly") {
+          // Sweep outside the KG arena outer perimeter toward Context Assembly
+          mid.x += 0.95;
+          mid.z += 0.95;
+          mid.y += 0.26;
+        } else {
+          mid.y += 0.22;
+        }
+      } else if (edge.semanticRole === "graph-index") {
+        mid.y += 0.22;
       } else if (edge.semanticRole === "bypass-rerank") {
         if (isModularEdge) {
           // Modular bypass arches higher to clear the Reranker bay and labels.
@@ -187,6 +223,35 @@ export function RagEdge3D({
           // Gracefully arch behind and above the reranker so it never collides.
           mid.y += 1.45;
           mid.z -= 1.05;
+        }
+      } else if (isAgenticEdge) {
+        if (edge.source === "rewrite_query" && edge.target === "generate") {
+          // Wide upper-back arc clearing grade_evidence
+          mid.z -= 1.2;
+          mid.y += 0.85;
+        } else if (
+          (edge.source === "grade_evidence" && edge.target === "rewrite_query") ||
+          (edge.source === "rewrite_query" && edge.target === "select_strategy")
+        ) {
+          // Smooth elevated -Z loop arc
+          mid.y += 0.45;
+          mid.z -= 0.45;
+        } else if (
+          (edge.source === "grade_evidence" && edge.target === "loop_guard") ||
+          (edge.source === "loop_guard" && edge.target === "generate")
+        ) {
+          // Smooth foreground +Z guardrail curve
+          mid.z += 0.55;
+          mid.y += 0.14;
+        } else if (
+          edge.source === "analyze" &&
+          edge.target === "direct_answer"
+        ) {
+          // Smooth foreground direct shortcut curve
+          mid.z += 0.5;
+          mid.y += 0.12;
+        } else {
+          mid.y += 0.2;
         }
       } else if (edge.kind === "retry") {
         mid.y += Math.max(1.8, distance * 0.25);
@@ -247,7 +312,22 @@ export function RagEdge3D({
       const tangent = bezier.getTangentAt(arrowT).normalize();
       const quat = new Quaternion().setFromUnitVectors(UP, tangent);
       const labelPoint = bezier.getPointAt(0.5);
-      labelPoint.y += edge.semanticRole === "bypass-rerank" ? 0.34 : 0.3;
+      if (isAgenticEdge) {
+        if (
+          edge.source === "corpus_loader" ||
+          edge.source === "select_strategy" ||
+          edge.source === "retrieve" ||
+          (edge.source === "grade_evidence" && edge.target === "generate")
+        ) {
+          labelPoint.y -= 0.42;
+        } else if (edge.target === "rewrite_query" || edge.source === "rewrite_query") {
+          labelPoint.y += 0.42;
+        } else {
+          labelPoint.y += 0.28;
+        }
+      } else {
+        labelPoint.y += edge.semanticRole === "bypass-rerank" ? 0.34 : 0.3;
+      }
 
       const dashes: Array<{
         position: Vector3;
@@ -289,12 +369,44 @@ export function RagEdge3D({
       edge.metadata?.isRetrieverRoute,
       isIndexLink,
       isModularEdge,
+      isGraphEdge,
+      isAgenticEdge,
+      edge.source,
+      edge.target,
       renderDashed,
     ]);
 
-  const isEmphasized = isSelected || isHighlighted || isDemoActive;
+  const isEmphasized =
+    isSelected || isHighlighted || isDemoActive || isActivePlaybackEdge;
+  const isCompletedEdge = isCompletedPlaybackEdge && !isEmphasized;
   const tubeRadius =
-    isSelected || isDemoActive ? 0.064 : isHighlighted ? 0.056 : 0.036;
+    isSelected || isDemoActive || isActivePlaybackEdge
+      ? 0.064
+      : isHighlighted
+      ? 0.056
+      : isCompletedEdge
+      ? 0.044
+      : 0.036;
+
+  const agenticColor = !isAgenticEdge
+    ? null
+    : edge.semanticRole === "strategy-dispatch"
+    ? "#a855f7"
+    : edge.semanticRole === "evidence-grade"
+    ? "#f59e0b"
+    : edge.semanticRole === "rewrite-loop"
+    ? "#fb923c"
+    : edge.semanticRole === "guardrail-stop"
+    ? "#f43f5e"
+    : edge.semanticRole === "route-direct"
+    ? "#10b981"
+    : edge.semanticRole === "route-retrieve"
+    ? "#22d3ee"
+    : edge.semanticRole === "generate"
+    ? "#34d399"
+    : edge.semanticRole === "ingest"
+    ? "#818cf8"
+    : null;
 
   const color = isActiveBypass
     ? "#34d399"
@@ -304,6 +416,8 @@ export function RagEdge3D({
     ? "#475569"
     : isDisabledRerankEdge
     ? "#64748b"
+    : agenticColor
+    ? agenticColor
     : edge.kind === "retry"
     ? "#f59e0b"
     : edge.kind === "branch"
@@ -317,6 +431,8 @@ export function RagEdge3D({
   const opacity = isDimmed
     ? isExplicitInactive || isInactiveBypass || isDisabledRerankEdge
       ? 0.12
+      : isCompletedEdge
+      ? 0.62
       : executionSource === "demo"
       ? 0.34
       : 0.16
@@ -330,12 +446,14 @@ export function RagEdge3D({
     ? 0.28
     : isActiveBypass
     ? 0.88
+    : isCompletedEdge
+    ? 0.78
     : isPassthroughEdge
     ? 0.5
     : 0.66;
 
   const emissiveIntensity =
-    isSelected || isDemoActive
+    isSelected || isDemoActive || isActivePlaybackEdge
       ? 0.9
       : isHighlighted
       ? 0.78
@@ -343,38 +461,50 @@ export function RagEdge3D({
       ? 0.12
       : isActiveBypass
       ? 0.55
+      : isCompletedEdge
+      ? 0.44
       : executionSource === "real" && isRunning
       ? 0.58
       : 0.3;
 
   const canShowPacket =
-    !isDimmed &&
+    executionSource !== "static" &&
     !isExplicitInactive &&
     !isInactiveBypass &&
-    !isDisabledRerankEdge;
+    !isDisabledRerankEdge &&
+    (!isDimmed ||
+      isActivePlaybackEdge ||
+      isDemoActive ||
+      isSelected ||
+      isHighlighted) &&
+    (isActivePlaybackEdge ||
+      isDemoActive ||
+      isSelected ||
+      isHighlighted ||
+      isRunning ||
+      executionSource === "demo");
 
   const shouldAnimatePacket =
-    canShowPacket &&
-    !reducedMotion &&
-    ((executionSource === "demo" && (isDemoActive || !isDimmed)) ||
-      (executionSource === "real" && (isRunning || isHighlighted || isSelected)) ||
-      (executionSource === "static" && (isHighlighted || isSelected)));
+    canShowPacket && !reducedMotion && (isPlaybackPlaying || isRunning);
 
   useFrame((_, rawDelta) => {
     if (!pulseRef.current) return;
     if (!shouldAnimatePacket) {
-      curve.getPointAt(0.5, tempPointRef.current);
+      const holdT = reducedMotion ? 0.5 : progressRef.current;
+      curve.getPointAt(holdT, tempPointRef.current);
       pulseRef.current.position.copy(tempPointRef.current);
       return;
     }
     const delta = Math.min(rawDelta, 0.1);
-    const speed = isDemoActive
-      ? 0.62
-      : isSelected || isHighlighted || isRunning
-      ? 0.52
-      : executionSource === "demo"
-      ? 0.18
-      : 0.22;
+    const baseSpeed =
+      isDemoActive || isActivePlaybackEdge
+        ? 0.62
+        : isSelected || isHighlighted || isRunning
+        ? 0.52
+        : executionSource === "demo"
+        ? 0.18
+        : 0.22;
+    const speed = baseSpeed * Math.max(0.5, playbackSpeed ?? 1);
     progressRef.current = (progressRef.current + delta * speed) % 1;
     // Reuse pre-allocated Vector3 to avoid per-frame GC allocations.
     curve.getPointAt(progressRef.current, tempPointRef.current);
@@ -387,7 +517,10 @@ export function RagEdge3D({
   };
 
   const showPacketLabel = Boolean(
-    edge.packetLabel && (isSelected || isHighlighted || isDemoActive)
+    edge.packetLabel &&
+      (isAgenticEdge
+        ? isSelected
+        : isSelected || isHighlighted || isDemoActive || isActivePlaybackEdge)
   );
 
   const showEdgeLabel =
@@ -469,7 +602,11 @@ export function RagEdge3D({
         <mesh ref={pulseRef}>
           <sphereGeometry
             args={[
-              isDemoActive ? 0.105 : isHighlighted || isSelected ? 0.09 : 0.064,
+              isDemoActive || isActivePlaybackEdge
+                ? 0.105
+                : isHighlighted || isSelected
+                ? 0.09
+                : 0.064,
               12,
               12,
             ]}
@@ -496,7 +633,7 @@ export function RagEdge3D({
             aria-pressed={isSelected}
             aria-label={`Select connection ${edge.label}`}
             className={`pointer-events-auto whitespace-nowrap rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
-              isSelected || isDemoActive
+              isSelected || isDemoActive || isActivePlaybackEdge
                 ? "border-cyan-300/90 bg-slate-900/95 text-cyan-100"
                 : isHighlighted
                 ? "border-slate-400/80 bg-slate-900/90 text-slate-100"
