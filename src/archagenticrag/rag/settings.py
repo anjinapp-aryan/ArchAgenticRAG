@@ -56,13 +56,22 @@ class RetrievalSettings(_Strict):
     # fused by Qdrant RRF to top_k (langchain-qdrant RetrievalMode.HYBRID).
     mode: Literal["dense", "hybrid"] = "dense"
     sparse: SparseSettings | None = None  # hybrid only
-    fusion: Literal["rrf"] | None = None  # hybrid only; Qdrant FusionQuery(Fusion.RRF)
+    # hybrid only. "rrf" = Qdrant FusionQuery(Fusion.RRF); "client_rrf" = rag.fusion, explicit tie order.
+    fusion: Literal["rrf", "client_rrf"] | None = None
+    dense_weight: float | None = Field(default=None, gt=0, lt=1)  # client_rrf only; None = 0.5
+    # Chunks before and after each retrieved chunk that are added to the context (rag.window).
+    neighbor_window: int | None = Field(default=None, ge=1, le=3)
     top_k: int = Field(ge=1, le=50)  # chunks the generator receives
     # Experiment 03: candidates fetched before reranking down to top_k. Only with system.reranker.
     candidate_k: int | None = Field(default=None, ge=1, le=200)
+    # Hybrid only: depth of each branch before RRF, cut to top_k afterwards. None = top_k (Experiment 02).
+    prefetch_k: int | None = Field(default=None, ge=1, le=200)
     # "similarity" = dense top-k (the baseline). "mmr" = maximal marginal relevance, used only by
     # the Phase 3.1 control B2 (docs/PHASE-3.1-DESIGN.md).
     search_type: Literal["similarity", "mmr"] = "similarity"
+    # Note: do NOT expose lambda_mult naively — langchain-qdrant==1.1.0 forwards it directly to
+    # Qdrant's Mmr(diversity=lambda_mult), where qdrant-client interprets lambda_ = 1.0 - diversity.
+    # At the default 0.5 both interpretations agree (1.0 - 0.5 == 0.5), so control B2 is unaffected.
     fetch_k: int | None = Field(default=None, ge=1, le=200)  # MMR candidate pool; MMR only
     embedding_dimension: int = Field(ge=1)
     qdrant: QdrantSettings
@@ -87,8 +96,24 @@ class RetrievalSettings(_Strict):
             raise ValueError("fetch_k is only used with search_type 'mmr'")
         return self
 
+    @model_validator(mode="after")
+    def _dense_weight_only_for_client_rrf(self) -> RetrievalSettings:
+        if self.dense_weight is not None and self.fusion != "client_rrf":
+            raise ValueError("retrieval.dense_weight is only used with fusion 'client_rrf'")
+        return self
+
+    @model_validator(mode="after")
+    def _prefetch_k_only_for_hybrid(self) -> RetrievalSettings:
+        if self.prefetch_k is None:
+            return self
+        if self.mode != "hybrid" or self.prefetch_k <= self.top_k:
+            raise ValueError("retrieval.prefetch_k needs mode 'hybrid' and prefetch_k > top_k")
+        if self.candidate_k is not None:
+            raise ValueError("retrieval.prefetch_k cannot be combined with candidate_k (the reranker's pool)")
+        return self
+
     def search_kwargs(self) -> dict[str, int]:
-        kwargs = {"k": self.candidate_k or self.top_k}
+        kwargs = {"k": self.candidate_k or self.prefetch_k or self.top_k}
         if self.search_type == "mmr":
             kwargs["fetch_k"] = self.fetch_k
         return kwargs
@@ -124,6 +149,19 @@ class RAGSettings(_Strict):
     chunking: ChunkingSettings
     decomposition: DecompositionSettings | None = None  # Phase 3.1 graph only
     provider_strategy: ProviderStrategy | None = None  # generator provider pool; None = single provider
+
+    @model_validator(mode="after")
+    def _no_window_with_decomposition(self) -> RAGSettings:
+        # The merge caps the context, so the first query's neighbours would push out sub-question hits.
+        if self.decomposition is not None and self.retrieval.neighbor_window is not None:
+            raise ValueError("retrieval.neighbor_window is not supported with system.decomposition")
+        return self
+
+    @model_validator(mode="after")
+    def _max_context_chunks_covers_top_k(self) -> RAGSettings:
+        if self.decomposition is not None and self.decomposition.max_context_chunks < self.retrieval.top_k:
+            raise ValueError("decomposition.max_context_chunks must be >= retrieval.top_k")
+        return self
 
     @model_validator(mode="after")
     def _candidate_k_only_with_reranker(self) -> RAGSettings:

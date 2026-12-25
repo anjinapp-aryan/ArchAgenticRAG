@@ -65,6 +65,14 @@ python eval/runners/resume_eval.py eval/results/<run_id>                        
 
 Each item records `retrieval_results` (final ranked contexts: rank, doc_id, chunk_id, score or null, method) and `retrieval_calls` (every retriever call with latency). Ranking metrics (Recall@K, MRR, nDCG) use the qrels and need no judge. Details: [docs/PHASE-3.0-EXPERIMENT-LAB.md](../docs/PHASE-3.0-EXPERIMENT-LAB.md).
 
+## Retrieval sweep (screening, no LLM, no server)
+
+```bash
+python eval/runners/sweep.py eval/sweeps/peps-v1-retrieval.yaml
+```
+
+See [docs/RETRIEVAL-SWEEP.md](../docs/RETRIEVAL-SWEEP.md).
+
 ## Environment variables
 
 | Variable | Used for |

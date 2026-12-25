@@ -171,28 +171,48 @@ def fallback_transport(provider: str, model: str, strategy: ProviderStrategy, ro
     return FallbackTransport(routes, role=role, policy=policy, inner=inner)
 
 
-def async_client(provider: str, *, model: str | None = None, strategy: Any = None, role: str = "judge", inner_transport: Any = None):
+def async_client(
+    provider: str,
+    *,
+    model: str | None = None,
+    strategy: Any = None,
+    role: str = "judge",
+    inner_transport: Any = None,
+    max_retries: int | None = None,
+    transport: Any = None,
+):
     """OpenAI async client. With a fallback strategy (and the primary ``model``) requests go through
-    the fallback transport; the SDK's own retries are off because the transport owns retrying."""
+    the fallback transport; the SDK's own retries are off because the transport owns retrying.
+    Pass ``max_retries=0`` and/or ``transport`` for controlled single-provider metering."""
     from openai import AsyncOpenAI
 
     fallback = _fallback(strategy)
     if fallback is None:
         base_url, api_key = resolve(provider)
-        return AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=6)
+        retries = 6 if max_retries is None else max_retries
+        if transport is not None:
+            import httpx
+
+            return AsyncOpenAI(
+                base_url=base_url,
+                api_key=api_key,
+                max_retries=retries,
+                http_client=httpx.AsyncClient(transport=transport),
+            )
+        return AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=retries)
     import httpx
 
     from archagenticrag.provider_fallback import PLACEHOLDER_BASE_URL
 
     if model is None:
         raise ProviderError("a fallback client needs the primary model")
-    transport = fallback_transport(provider, model, fallback, role, inner_transport)
+    fallback_t = fallback_transport(provider, model, fallback, role, inner_transport)
     return AsyncOpenAI(
         base_url=PLACEHOLDER_BASE_URL,
         api_key="routed-by-provider-fallback",  # the transport sets each provider's own key
         max_retries=0,
         timeout=fallback.timeout_s,
-        http_client=httpx.AsyncClient(transport=transport, timeout=fallback.timeout_s),
+        http_client=httpx.AsyncClient(transport=fallback_t, timeout=fallback.timeout_s),
     )
 
 
@@ -204,6 +224,8 @@ def chat_model(
     *,
     strategy: Any = None,
     inner_transport: Any = None,
+    timeout: float | None = None,
+    max_retries: int | None = None,
 ):
     """A LangChain chat model for any preset provider (optionally behind the fallback transport)."""
     from langchain_openai import ChatOpenAI
@@ -214,8 +236,11 @@ def chat_model(
     fallback = _fallback(strategy)
     if fallback is None:
         base_url, api_key = resolve(provider)
+        retries = 6 if max_retries is None else max_retries
+        if timeout is not None:
+            kwargs["timeout"] = timeout
         # max_retries: the OpenAI SDK retries 429/5xx with exponential backoff (free tiers rate-limit hard).
-        return ChatOpenAI(model=model, base_url=base_url, api_key=api_key, max_retries=6, **kwargs)
+        return ChatOpenAI(model=model, base_url=base_url, api_key=api_key, max_retries=retries, **kwargs)
     import httpx
 
     from archagenticrag.provider_fallback import PLACEHOLDER_BASE_URL

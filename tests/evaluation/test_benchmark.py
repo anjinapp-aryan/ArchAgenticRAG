@@ -246,3 +246,13 @@ def test_experiment_filter_and_paired_wins_ties_losses_against_the_baseline(lab)
     assert mrr["delta"] == pytest.approx(-0.25)
     assert "vs_baseline" not in _row(result, "01")["ranking"]
     assert _row(result, "02")["ranking"]["paired_items"] == ["Q1", "Q2"]
+
+
+def test_pass_count_excludes_pending_items_in_in_progress_runs(lab):
+    pending_pass = _item("Q1", metric=None, label="PASS")  # triage PASS yet still pending a metric
+    done_fail = _item("Q2", metric=1.0, label="HALLUCINATION")
+    lab["write_run"]("exp-a", "20261001T000000Z", [pending_pass, done_fail])
+    row = _row(lab["run_compare"]([{"id": "01", "name": "A", "run_names": ["exp-a"]}]), "01")
+    assert row["status"] == Status.IN_PROGRESS.value
+    assert row["answer"]["judged_items"] == 1
+    assert row["answer"]["pass"] == 0

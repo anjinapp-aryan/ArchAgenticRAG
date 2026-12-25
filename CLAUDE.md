@@ -1,5 +1,43 @@
 @AGENTS.md
 
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Setup and extra commands
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install -e ".[eval]" pytest pytest-asyncio
+git config core.hooksPath .githooks
+
+.venv/Scripts/python -m pytest tests/rag/test_fusion_window.py -q              # one file
+.venv/Scripts/python -m pytest tests/rag/test_fusion_window.py -k window -q    # by name
+.venv/Scripts/python -m pytest -m integration tests/integration/test_local_stack.py -q
+.venv/Scripts/python eval/runners/sweep.py eval/sweeps/peps-v1-retrieval.yaml  # retrieval only, no server or LLM
+```
+
+A marked test needs its `-m` flag even when named by path, because `pyproject.toml` deselects `integration` and `live` by default.
+
+Simulator (separate environment in `simulator-api/`; CI does not test it):
+
+```bash
+cd simulator-api && .venv/Scripts/python -m pytest -q
+cd simulator-api && .venv/Scripts/python -m uvicorn app.main:app --port 8000
+cd simulator-ui && pnpm dev     # also pnpm build, pnpm lint; see simulator-ui/AGENTS.md
+```
+
+## Architecture
+
+- **One config drives a run.** A YAML file in `eval/configs/` is validated by `src/archagenticrag/evaluation/config.py`. `target.factory` (`module:function`) is imported and called with the `system` section; any object with `invoke()` can be the system under test.
+- **Two validation layers.** The evaluation config keeps `system.retrieval` and `system.chunking` as free dicts; `src/archagenticrag/rag/settings.py` validates them strictly at graph build.
+- **Fingerprints** hash the whole config. A new typed field must be dropped in `EvalConfig.fingerprint()` while unset.
+- **Retriever composition** is all in `make_retriever` (`src/archagenticrag/graphs/basic_rag.py`), below the graph: dense or hybrid, `rrf` or `client_rrf` fusion, prefetch cut, reranker, neighbour window. Stages are tagged with `retrieval_stage` metadata, which evaluation traces and the benchmark read, so a new wrapper needs its own correct tag.
+- **Index and query must match.** `src/archagenticrag/rag/vector_store.py` stores embedding, chunking and retrieval mode as collection metadata; `open_store` refuses a mismatch.
+- **Run, then judge.** Runs are written to `eval/results/`; judging can happen later. `eval/experiments.yaml` matches runs to experiments by `run_name`. Ranking metrics use versioned qrels per collection.
+- **Offline tests** use qdrant-client `:memory:` mode and fake embeddings (`tests/rag/conftest.py`); graph clients, models and encoders are injectable.
+- **Simulator is a second retrieval stack.** `simulator-api/` has its own chunking and fusion, so its results are not comparable with experiment results. See `docs/architecture/RETRIEVAL_CONSOLIDATION.md`.
+
 # Claude Code notes
 
 The shared rules are in `AGENTS.md` (imported above). Keep this file for Claude Code specifics only. Anything other agents also need belongs in `AGENTS.md`. Claude Code loads both files into context at every session start, so keep the pair well under 200 lines.

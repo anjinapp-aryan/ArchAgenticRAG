@@ -1,0 +1,41 @@
+{
+  "passed": 7,
+  "total": 7,
+  "results": [
+    {
+      "name": "adv_real_backend_400_error_state",
+      "passed": true,
+      "detail": "badge=real execution \u00b7 error"
+    },
+    {
+      "name": "adv_qt_stays_passthrough_in_real_error",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "adv_cancel_button_visible_while_running",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "adv_2d_switch_preserves_cancel_mid_run",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "adv_cancel_clean_exit",
+      "passed": true,
+      "detail": "real execution \u00b7 error"
+    },
+    {
+      "name": "zero_page_errors",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "no_unexpected_console_errors",
+      "passed": true,
+      "detail": "[]"
+    }
+  ]
+}

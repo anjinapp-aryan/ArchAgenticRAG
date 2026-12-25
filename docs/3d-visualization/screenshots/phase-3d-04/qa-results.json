@@ -1,0 +1,96 @@
+{
+  "phase": "3D-04",
+  "timestamp_utc": "2026-12-23T12:39:33Z",
+  "checks": {
+    "01_modular_2d_default": {
+      "passed": true,
+      "detail": "2D SVG rendered all 5 modular stages (svg groups=9)"
+    },
+    "02_modular_3d_full": {
+      "passed": true,
+      "detail": "WebGL canvas 873x460, 13 3D node buttons, badge='STATIC ARCHITECTURE'"
+    },
+    "03_modular_3d_ingestion": {
+      "passed": true,
+      "detail": "Ingestion bay preset focused cleanly"
+    },
+    "04_modular_3d_embedding": {
+      "passed": true,
+      "detail": "Embedding bay preset focused cleanly"
+    },
+    "05_modular_3d_query_transform": {
+      "passed": true,
+      "detail": "Query Transform switched to rewrite; Query bay focused"
+    },
+    "06_modular_3d_retrieval_bay": {
+      "passed": true,
+      "detail": "Swappable Retrieval Bay activated dense_retriever with 2 inactive slots"
+    },
+    "07_modular_3d_reranking_disabled": {
+      "passed": true,
+      "detail": "Reranking bay rendered bypass arc when disabled"
+    },
+    "08_modular_3d_reranking_enabled": {
+      "passed": true,
+      "detail": "Reranking bay activated jina experimental reranker"
+    },
+    "09_modular_3d_context_gen": {
+      "passed": true,
+      "detail": "Context & Generation bay focused with Neighbor Window (\u00b11)"
+    },
+    "10_modular_inspector_selected": {
+      "passed": true,
+      "detail": "Inspector rendered responsibilities, config table, badge='Experimental', connections"
+    },
+    "11_2d_3d_selection_config_sync": {
+      "passed": true,
+      "detail": "2D <-> 3D preserved Reranker selection and live modular config"
+    },
+    "12_modular_3d_demo_execution": {
+      "passed": true,
+      "detail": "Demo mode badge, step controls, and simulated disclaimer verified"
+    },
+    "13_modular_3d_real_error": {
+      "passed": true,
+      "detail": "Real HTTP error surfaced cleanly: 'Value error, corpus_mode='custom' requires non-empty document_text'"
+    },
+    "14_modular_3d_cancel": {
+      "passed": true,
+      "detail": "Mid-run 2D/3D toggle (1 request) + clean Cancel verified"
+    },
+    "15_naive_3d_regression": {
+      "passed": true,
+      "detail": "Naive RAG 3D intact (9 nodes, clean state)"
+    },
+    "16_advanced_3d_regression": {
+      "passed": true,
+      "detail": "Advanced RAG 3D intact (11 nodes, reranker toggle works)"
+    },
+    "17_zero_page_and_console_errors": {
+      "passed": true,
+      "detail": "0 page errors, 0 unexpected console errors"
+    }
+  },
+  "screenshots": {
+    "01_modular_2d_default": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\01-modular-2d-default.png",
+    "02_modular_3d_full": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\02-modular-3d-full.png",
+    "03_modular_3d_ingestion": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\03-modular-3d-ingestion.png",
+    "04_modular_3d_embedding": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\04-modular-3d-embedding.png",
+    "05_modular_3d_query_transform": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\05-modular-3d-query-transform.png",
+    "06_modular_3d_retrieval_bay": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\06-modular-3d-retrieval-bay.png",
+    "07_modular_3d_reranking_disabled": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\07-modular-3d-reranking-disabled.png",
+    "08_modular_3d_reranking_enabled": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\08-modular-3d-reranking-enabled.png",
+    "09_modular_3d_context_gen": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\09-modular-3d-context-gen.png",
+    "10_modular_inspector_selected": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\10-modular-inspector-selected.png",
+    "11_modular_3d_demo_execution": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\11-modular-3d-demo-execution.png",
+    "12_modular_3d_real_error": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\12-modular-3d-real-error.png",
+    "13_modular_3d_cancel": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\13-modular-3d-cancel.png",
+    "14_naive_3d_regression": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\14-naive-3d-regression.png",
+    "15_advanced_3d_regression": "d:\\WORK_SPACE\\ArchAgenticRAG\\docs\\3d-visualization\\screenshots\\phase-3d-04\\15-advanced-3d-regression.png"
+  },
+  "page_errors": [],
+  "unexpected_console_errors": [],
+  "expected_error_test_console_logs": [
+    "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+  ]
+}

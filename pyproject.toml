@@ -36,6 +36,14 @@ eval = [
     # Verified 2026-10-27 (docs/PHASE-3.0-EXPERIMENT-LAB.md, appendix A).
     "ir-measures==0.4.3",
     "pytrec-eval-terrier==0.5.11",
+    # Paired permutation test and Benjamini-Hochberg correction for retrieval sweeps (BSD-3-Clause).
+    "scipy>=1.15,<2",
+]
+playground = [
+    # Optional interactive Five-Architecture RAG Playground API (reuses core src/ directly).
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.32,<1",
+    "networkx>=3.2,<4",
 ]
 
 [dependency-groups]

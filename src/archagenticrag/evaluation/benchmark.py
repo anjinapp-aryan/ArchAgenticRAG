@@ -227,7 +227,7 @@ def answer_summary(items: list[dict[str, Any]], metric_names: list[str]) -> dict
         "items": len(items),
         "system_errors": sum(1 for r in items if r.get("error")),
         "pending_items": len(items) - len(finished),
-        "pass": sum(1 for r in items if (r.get("triage") or {}).get("label") == "PASS"),
+        "pass": sum(1 for r in finished if (r.get("triage") or {}).get("label") == "PASS"),
         "judged_items": len(finished),
         "metrics": {name: _mean_metric(items, name) for name in metric_names},
         "latency_p50_s": statistics.median(latencies) if latencies else None,

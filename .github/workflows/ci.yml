@@ -142,7 +142,7 @@ jobs:
       - name: Install project and test dependencies
         run: |
           uv venv --clear --python 3.12 .venv
-          uv pip install --python .venv/bin/python -e ".[eval]" pytest pytest-asyncio
+          uv pip install --python .venv/bin/python -e ".[eval,playground]" pytest pytest-asyncio
 
       - name: Run offline test suite
         run: .venv/bin/python -m pytest -q
@@ -202,7 +202,7 @@ jobs:
       - name: Install project and test dependencies
         run: |
           uv venv --clear --python 3.12 .venv
-          uv pip install --python .venv/bin/python -e ".[eval]" pytest pytest-asyncio
+          uv pip install --python .venv/bin/python -e ".[eval,playground]" pytest pytest-asyncio
 
       - name: Wait for Qdrant readiness
         run: |

@@ -1,4 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "ignoreCommand": "test -d simulator-ui && exit 1 || exit 0"
+  "ignoreCommand": "exit 0"
 }

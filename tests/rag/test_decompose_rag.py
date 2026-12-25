@@ -288,6 +288,21 @@ async def test_run_target_persists_sub_questions_and_decomposition_error(indexed
     }
 
 
+def test_decomposition_rejects_max_context_chunks_below_top_k(decomposition_system):
+    decomposition_system["retrieval"]["top_k"] = 6
+    decomposition_system["decomposition"]["max_context_chunks"] = 4
+    with pytest.raises(SettingsError, match="max_context_chunks"):
+        parse_settings(decomposition_system)
+
+
+def test_mmr_rejects_lambda_mult_field(system):
+    system["retrieval"]["search_type"] = "mmr"
+    system["retrieval"]["fetch_k"] = 20
+    system["retrieval"]["lambda_mult"] = 0.7
+    with pytest.raises(SettingsError):
+        parse_settings(system)
+
+
 def test_build_graph_forwards_sparse_embeddings_encoder_and_reranker_metadata(
     memory_client, decomposition_system, fake_embeddings, sample_chunks
 ):

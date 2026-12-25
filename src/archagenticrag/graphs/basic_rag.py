@@ -56,6 +56,24 @@ HYBRID_METHOD = "hybrid(dense+bm25,rrf)"
 
 
 def make_retriever(store: Any, settings: RAGSettings, encoder: Any = None):
+    """The ranked retriever below, plus neighbour-window expansion when it is configured."""
+    ranked = _ranked_retriever(store, settings, encoder)
+    window = settings.retrieval.neighbor_window
+    if window is None:
+        return ranked
+
+    from langchain_classic.retrievers import ContextualCompressionRetriever
+
+    from archagenticrag.rag.window import NeighborWindow
+
+    expanding = ContextualCompressionRetriever(
+        base_compressor=NeighborWindow(client=store.client, collection=store.collection_name, window=window),
+        base_retriever=ranked,
+    )
+    return expanding.with_config(metadata={"retrieval_method": f"neighbor_window={window}", "retrieval_stage": "final"})
+
+
+def _ranked_retriever(store: Any, settings: RAGSettings, encoder: Any = None):
     """Retriever from the retrieval settings. The baseline is ``similarity`` with ``k=top_k``.
 
     In hybrid mode (Experiment 02) the store itself runs dense + BM25 and Qdrant RRF; the
@@ -64,8 +82,32 @@ def make_retriever(store: Any, settings: RAGSettings, encoder: Any = None):
     With a reranker (Experiment 03) that retriever fetches ``candidate_k`` chunks and LangChain's
     ``ContextualCompressionRetriever`` reranks them down to ``top_k``, below the graph. Each
     stage is labelled, so the trace separates the candidate ranking from the final one.
+
+    With ``prefetch_k`` each hybrid branch and the RRF result are ``prefetch_k`` deep and the
+    first ``top_k`` are kept. The deep stage is labelled ``prefetch``, not ``candidate``, so the
+    benchmark does not report it as a reranker's candidate pool.
     """
-    retriever = store.as_retriever(search_type=settings.retrieval.search_type, search_kwargs=settings.retrieval.search_kwargs())
+    if settings.retrieval.fusion == "client_rrf":
+        from archagenticrag.rag.fusion import client_rrf_retriever
+
+        retriever = client_rrf_retriever(
+            store, settings.retrieval.search_kwargs()["k"], settings.retrieval.dense_weight or 0.5
+        )
+    else:
+        retriever = store.as_retriever(
+            search_type=settings.retrieval.search_type, search_kwargs=settings.retrieval.search_kwargs()
+        )
+    prefetch_k = settings.retrieval.prefetch_k
+    if prefetch_k is not None:  # settings allow this only for hybrid without a reranker
+        from langchain_classic.retrievers import ContextualCompressionRetriever
+
+        from archagenticrag.rag.rerank import KeepTopN
+
+        cut = ContextualCompressionRetriever(
+            base_compressor=KeepTopN(top_n=settings.retrieval.top_k),
+            base_retriever=retriever.with_config(metadata={"retrieval_method": HYBRID_METHOD, "retrieval_stage": "prefetch"}),
+        )
+        return cut.with_config(metadata={"retrieval_method": f"{HYBRID_METHOD} prefetch={prefetch_k}", "retrieval_stage": "final"})
     if settings.reranker is None:
         if settings.retrieval.mode == "hybrid":
             return retriever.with_config(metadata={"retrieval_method": HYBRID_METHOD})

@@ -1,0 +1,332 @@
+"use client";
+
+import { useMemo } from "react";
+import type { StrategyId, TraceEvent, TraceStatus } from "../types";
+import type { ModularPlanConfig, VisualizationPlan } from "../visualization/types";
+import {
+  buildVisualizationPlan,
+  deriveNodeStatuses,
+  getConnectedEdgeIds,
+} from "../visualization/plans";
+
+export type ModularDiagramConfig = ModularPlanConfig;
+
+function statusStyles(status?: TraceStatus, isRunning?: boolean) {
+  if (isRunning) {
+    return {
+      fill: "hsl(var(--primary) / 0.12)",
+      stroke: "hsl(var(--primary))",
+      text: "text-primary",
+      badge: "RUN",
+    };
+  }
+  switch (status) {
+    case "completed":
+      return { fill: "rgba(16, 185, 129, 0.12)", stroke: "#10b981", text: "text-emerald-600 dark:text-emerald-400", badge: "OK" };
+    case "retried":
+      return { fill: "rgba(59, 130, 246, 0.12)", stroke: "#3b82f6", text: "text-blue-600 dark:text-blue-400", badge: "RETRY" };
+    case "skipped":
+      return { fill: "rgba(245, 158, 11, 0.12)", stroke: "#f59e0b", text: "text-amber-600 dark:text-amber-400", badge: "SKIP" };
+    case "fallback":
+      return { fill: "rgba(245, 158, 11, 0.14)", stroke: "#d97706", text: "text-amber-700 dark:text-amber-300", badge: "FALLBACK" };
+    case "error":
+      return { fill: "rgba(239, 68, 68, 0.12)", stroke: "#ef4444", text: "text-red-600 dark:text-red-400", badge: "ERR" };
+    default:
+      return { fill: "hsl(var(--muted) / 0.6)", stroke: "hsl(var(--border))", text: "text-muted-foreground", badge: "" };
+  }
+}
+
+export function ArchitectureDiagram({
+  strategy,
+  trace = [],
+  isRunning = false,
+  modularConfig,
+  plan: providedPlan,
+  selectedNodeId = null,
+  selectedEdgeId = null,
+  hoveredNodeId = null,
+  onSelectNode,
+  onSelectEdge,
+  onHoverNode,
+}: {
+  strategy: StrategyId;
+  trace?: TraceEvent[];
+  isRunning?: boolean;
+  modularConfig?: ModularDiagramConfig;
+  plan?: VisualizationPlan;
+  selectedNodeId?: string | null;
+  selectedEdgeId?: string | null;
+  hoveredNodeId?: string | null;
+  onSelectNode?: (nodeId: string) => void;
+  onSelectEdge?: (edgeId: string) => void;
+  onHoverNode?: (nodeId: string | null) => void;
+}) {
+  const plan = useMemo(
+    () =>
+      providedPlan ??
+      buildVisualizationPlan(strategy, {
+        rendererMode: "2d",
+        trace,
+        modularConfig,
+      }),
+    [providedPlan, strategy, trace, modularConfig]
+  );
+
+  const statusByNode = useMemo(
+    () => (providedPlan ? null : deriveNodeStatuses(plan.nodes, trace)),
+    [providedPlan, plan.nodes, trace]
+  );
+
+  const nodeMap = useMemo(() => {
+    const m: Record<string, (typeof plan.nodes)[number]> = {};
+    for (const n of plan.nodes) m[n.id] = n;
+    return m;
+  }, [plan]);
+
+  const focusNodeId = hoveredNodeId ?? selectedNodeId;
+  const connectedEdgeIds = useMemo(
+    () => getConnectedEdgeIds(plan.edges, focusNodeId),
+    [plan.edges, focusNodeId]
+  );
+
+  const interactive = Boolean(onSelectNode || onSelectEdge || onHoverNode);
+
+  return (
+    <div className="w-full overflow-x-auto rounded-lg border bg-background/60 p-3">
+      <svg
+        viewBox={`0 0 ${plan.canvas2d.width} ${plan.canvas2d.height}`}
+        className="w-full min-w-[640px] h-auto"
+        role={interactive ? "group" : "img"}
+        aria-label={`${strategy} RAG architecture diagram`}
+      >
+        <defs>
+          <marker id={`arrow-${strategy}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" className="text-muted-foreground" />
+          </marker>
+          <marker id={`arrow-active-${strategy}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#06b6d4" />
+          </marker>
+        </defs>
+
+        {plan.edges.map((edge) => {
+          const from = nodeMap[edge.source];
+          const to = nodeMap[edge.target];
+          if (!from || !to) return null;
+          const fx = from.position2d.x;
+          const fy = from.position2d.y;
+          const fw = from.position2d.w ?? 140;
+          const fh = from.position2d.h ?? 56;
+          const tx = to.position2d.x;
+          const ty = to.position2d.y;
+          const tw = to.position2d.w ?? 140;
+          const th = to.position2d.h ?? 56;
+
+          let d = "";
+          let lx = 0;
+          let ly = 0;
+
+          if (fx === tx) {
+            const sx = fx + fw / 2;
+            const sy = fy + fh;
+            const ex = tx + tw / 2;
+            const ey = ty;
+            d = `M ${sx} ${sy} L ${ex} ${ey}`;
+            lx = sx + 14;
+            ly = (sy + ey) / 2;
+          } else if (edge.target === "rewrite") {
+            const sx = fx + fw / 2;
+            const sy = fy;
+            const ex = tx + tw;
+            const ey = ty + th / 2;
+            d = `M ${sx} ${sy} C ${sx} ${ey}, ${ex + 40} ${ey}, ${ex} ${ey}`;
+            lx = (sx + ex) / 2 + 12;
+            ly = ey - 8;
+          } else if (edge.source === "rewrite") {
+            const sx = fx;
+            const sy = fy + th / 2;
+            const ex = tx + tw / 2;
+            const ey = ty;
+            d = `M ${sx} ${sy} C ${ex} ${sy}, ${ex} ${ey - 25}, ${ex} ${ey}`;
+            lx = (sx + ex) / 2 - 14;
+            ly = sy - 8;
+          } else {
+            const sx = fx + fw;
+            const sy = fy + fh / 2;
+            const ex = tx;
+            const ey = ty + th / 2;
+            const mx = (sx + ex) / 2;
+            d = `M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ey}, ${ex} ${ey}`;
+            lx = mx;
+            ly = (sy + ey) / 2 - 8;
+          }
+
+          const isEdgeSelected = selectedEdgeId === edge.id;
+          const isHighlighted = isEdgeSelected || connectedEdgeIds.has(edge.id);
+          const edgeAriaLabel = `${from.label} to ${to.label}${edge.label ? ` (${edge.label})` : ""}`;
+
+          return (
+            <g
+              key={edge.id}
+              onClick={onSelectEdge ? () => onSelectEdge(edge.id) : undefined}
+              role={onSelectEdge ? "button" : undefined}
+              tabIndex={onSelectEdge ? 0 : undefined}
+              aria-label={onSelectEdge ? `Select connection ${edgeAriaLabel}` : undefined}
+              aria-pressed={onSelectEdge ? isEdgeSelected : undefined}
+              onKeyDown={
+                onSelectEdge
+                  ? (e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelectEdge(edge.id);
+                      }
+                    }
+                  : undefined
+              }
+              className={
+                onSelectEdge
+                  ? "cursor-pointer focus:outline-none [&:focus-visible>path.edge-line]:stroke-cyan-400 [&:focus-visible>path.edge-line]:stroke-[3.5px]"
+                  : undefined
+              }
+            >
+              {onSelectEdge && (
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={14}
+                />
+              )}
+              <path
+                className={`edge-line ${
+                  isHighlighted
+                    ? ""
+                    : isRunning
+                    ? "text-primary motion-safe:animate-pulse"
+                    : "text-muted-foreground/60"
+                }`}
+                d={d}
+                fill="none"
+                stroke={isHighlighted ? "#06b6d4" : "currentColor"}
+                strokeWidth={isHighlighted ? 2.6 : 1.75}
+                strokeDasharray={edge.dashed ? "5 4" : undefined}
+                markerEnd={
+                  isHighlighted
+                    ? `url(#arrow-active-${strategy})`
+                    : `url(#arrow-${strategy})`
+                }
+              />
+              {edge.label && (
+                <text
+                  x={lx}
+                  y={ly}
+                  textAnchor="middle"
+                  fontSize="10"
+                  className={
+                    isHighlighted
+                      ? "fill-cyan-600 dark:fill-cyan-400 font-semibold"
+                      : "fill-muted-foreground font-medium"
+                  }
+                >
+                  {edge.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {plan.nodes.map((node) => {
+          const w = node.position2d.w ?? 140;
+          const h = node.position2d.h ?? 56;
+          const st = providedPlan ? node.status : node.status ?? statusByNode?.[node.id];
+          const style = statusStyles(st, isRunning);
+          const isSelected = selectedNodeId === node.id;
+          const isHovered = hoveredNodeId === node.id;
+          const stroke = isSelected ? "#06b6d4" : isHovered ? "#38bdf8" : style.stroke;
+          const strokeWidth = isSelected ? 2.75 : isHovered ? 2.25 : st || isRunning ? 2 : 1.25;
+
+          return (
+            <g
+              key={node.id}
+              transform={`translate(${node.position2d.x}, ${node.position2d.y})`}
+              className={
+                interactive
+                  ? "cursor-pointer focus:outline-none [&:focus-visible>rect.node-box]:stroke-cyan-400 [&:focus-visible>rect.node-box]:stroke-[3px]"
+                  : undefined
+              }
+              role={onSelectNode ? "button" : undefined}
+              tabIndex={onSelectNode ? 0 : undefined}
+              aria-label={onSelectNode ? `Select component ${node.label}` : undefined}
+              aria-pressed={onSelectNode ? isSelected : undefined}
+              onClick={onSelectNode ? () => onSelectNode(node.id) : undefined}
+              onMouseEnter={onHoverNode ? () => onHoverNode(node.id) : undefined}
+              onMouseLeave={onHoverNode ? () => onHoverNode(null) : undefined}
+              onKeyDown={
+                onSelectNode
+                  ? (e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelectNode(node.id);
+                      }
+                    }
+                  : undefined
+              }
+            >
+              {isSelected && (
+                <rect
+                  x={-3}
+                  y={-3}
+                  width={w + 6}
+                  height={h + 6}
+                  rx={12}
+                  fill="none"
+                  stroke="#06b6d4"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 3"
+                  opacity="0.85"
+                />
+              )}
+              <rect
+                className="node-box"
+                width={w}
+                height={h}
+                rx={10}
+                fill={style.fill}
+                stroke={stroke}
+                strokeWidth={strokeWidth}
+              />
+              <text
+                x={w / 2}
+                y={node.sublabel ? h / 2 - 4 : h / 2 + 4}
+                textAnchor="middle"
+                fontSize="12"
+                fontWeight="600"
+                className="fill-foreground"
+              >
+                {node.label}
+              </text>
+              {node.sublabel && (
+                <text
+                  x={w / 2}
+                  y={h / 2 + 12}
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  className="fill-muted-foreground"
+                >
+                  {node.sublabel}
+                </text>
+              )}
+              {style.badge && (
+                <g transform={`translate(${w - 36}, -9)`}>
+                  <rect width="34" height="16" rx={8} fill={style.stroke} />
+                  <text x="17" y="11" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#fff">
+                    {style.badge}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}

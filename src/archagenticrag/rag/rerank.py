@@ -42,6 +42,17 @@ class FastEmbedRerank(BaseDocumentCompressor):
         ]
 
 
+class KeepTopN(BaseDocumentCompressor):
+    """Keeps the first ``top_n`` documents in their given order (``retrieval.prefetch_k``)."""
+
+    top_n: int
+
+    def compress_documents(
+        self, documents: Sequence[Document], query: str, callbacks: Callbacks | None = None
+    ) -> Sequence[Document]:
+        return list(documents[: self.top_n])
+
+
 def make_encoder(model: str) -> Any:
     """FastEmbed cross-encoder on CPU. The model is downloaded once to ``FASTEMBED_CACHE_PATH``."""
     from fastembed.rerank.cross_encoder import TextCrossEncoder
