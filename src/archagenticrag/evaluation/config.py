@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Literal
 
 import yaml
@@ -132,6 +132,9 @@ class EvalConfig(_Strict):
 
     def fingerprint(self) -> str:
         data = self.model_dump(mode="json")
+        # Paths dump with the separator of the running OS. Every recorded fingerprint was computed on Windows, so the
+        # backslash form is the canonical one: hash it on every OS. Only the hashed copy changes, not the config.
+        data["dataset"] = {key: str(PureWindowsPath(value)) for key, value in data["dataset"].items()}
         # Fields added after the baseline run are left out while unset, so configs that do
         # not use them (the Phase 2 baseline) keep their original fingerprint.
         if data["system"].get("decomposition") is None:

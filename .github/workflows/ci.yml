@@ -221,4 +221,4 @@ jobs:
           .venv/bin/python -m archagenticrag.rag.ingest eval/configs/exp02-hybrid-bm25.yaml
 
       - name: Run integration tests
-        run: .venv/bin/python -m pytest -m integration -q
+        run: .venv/bin/python -m pytest -m integration -q -rs
