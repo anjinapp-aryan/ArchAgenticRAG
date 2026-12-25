@@ -8,16 +8,12 @@ import {
   ArrowUpRight,
   Bot,
   Box,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Crosshair,
   GitBranch,
   Info,
   Maximize2,
   Network,
-  Pause,
-  Play,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -26,6 +22,10 @@ import {
 import { Button } from "@/components/ui/button";
 import type { GraphPayload, TraceEvent } from "../../types";
 import type {
+  NormalizedPlaybackEvent,
+  PlaybackTimeline,
+} from "../../visualization/playback";
+import type {
   CameraPreset,
   ExecutionMetricsSnapshot,
   ExecutionSource,
@@ -33,6 +33,7 @@ import type {
   GraphSelection,
   LaneId,
   PlaybackState,
+  PlaybackStatus,
   VisualizationPlan,
 } from "../../visualization/types";
 import {
@@ -296,9 +297,18 @@ interface Scene3DViewportProps {
   selectedEdgeId: string | null;
   hoveredNodeId: string | null;
   activeNodeIds: string[];
+  activeEdgeIds?: string[];
+  completedNodeIds?: string[];
+  completedEdgeIds?: string[];
+  failedNodeIds?: string[];
   isRunning: boolean;
   executionError?: string | null;
   playback: PlaybackState;
+  playbackTimeline?: PlaybackTimeline | null;
+  currentPlaybackEvent?: NormalizedPlaybackEvent | null;
+  effectivePlaybackStatus?: PlaybackStatus;
+  isPlaybackPlaying?: boolean;
+  playbackSpeed?: number;
   metrics: ExecutionMetricsSnapshot | null;
   savedCameraPreset?: CameraPreset;
   executionSource?: ExecutionSource;
@@ -315,6 +325,7 @@ interface Scene3DViewportProps {
   trace?: TraceEvent[];
   query?: string;
   effectiveQueries?: string[];
+  onSeekPlayback?: (stepIndex: number) => void;
   onSelectTimelineStep?: (stepIndex: number, nodeId: string) => void;
   onSetExecutionSource?: (source: ExecutionSource) => void;
   onStepDemo?: (delta: number) => void;
@@ -340,15 +351,23 @@ export function Scene3DViewport({
   selectedEdgeId,
   hoveredNodeId,
   activeNodeIds,
+  activeEdgeIds = [],
+  completedNodeIds = [],
+  completedEdgeIds = [],
+  failedNodeIds = [],
   isRunning,
   executionError = null,
   playback,
+  playbackTimeline = null,
+  currentPlaybackEvent = null,
+  effectivePlaybackStatus,
+  isPlaybackPlaying: isPlaybackPlayingProp,
+  playbackSpeed: playbackSpeedProp,
   metrics,
   savedCameraPreset,
   executionSource = "static",
   hasRealRun = false,
   demoStepIndex = -1,
-  isDemoPlaying = false,
   demoActiveNodeIds = [],
   demoActiveEdgeIds = [],
   graphPayload = null,
@@ -359,10 +378,9 @@ export function Scene3DViewport({
   trace = [],
   query = "",
   effectiveQueries = [],
+  onSeekPlayback,
   onSelectTimelineStep,
   onSetExecutionSource,
-  onStepDemo,
-  onToggleDemoPlay,
   onSelectNode,
   onSelectEdge,
   onHoverNode,
@@ -528,21 +546,107 @@ export function Scene3DViewport({
     plan.advancedConfig,
   ]);
 
+  const resolvedPlaybackStatus = effectivePlaybackStatus ?? playback.status;
+  const isPlaybackPlaying =
+    isPlaybackPlayingProp ?? resolvedPlaybackStatus === "playing";
+  const resolvedPlaybackSpeed = playbackSpeedProp ?? playback.speed;
+
+  const resolvedActiveNodeIds = useMemo(
+    () =>
+      activeNodeIds.length > 0
+        ? activeNodeIds
+        : currentPlaybackEvent?.activeNodeIds ?? [],
+    [activeNodeIds, currentPlaybackEvent]
+  );
+
+  const resolvedActiveEdgeIds = useMemo(
+    () =>
+      activeEdgeIds.length > 0
+        ? activeEdgeIds
+        : currentPlaybackEvent?.activeEdgeIds ?? [],
+    [activeEdgeIds, currentPlaybackEvent]
+  );
+
+  const resolvedCompletedNodeIds = useMemo(
+    () =>
+      completedNodeIds.length > 0
+        ? completedNodeIds
+        : currentPlaybackEvent?.completedNodeIds ?? [],
+    [completedNodeIds, currentPlaybackEvent]
+  );
+
+  const resolvedCompletedEdgeIds = useMemo(
+    () =>
+      completedEdgeIds.length > 0
+        ? completedEdgeIds
+        : currentPlaybackEvent?.completedEdgeIds ?? [],
+    [completedEdgeIds, currentPlaybackEvent]
+  );
+
+  const resolvedFailedNodeIds = useMemo(
+    () =>
+      failedNodeIds.length > 0
+        ? failedNodeIds
+        : currentPlaybackEvent?.failedNodeIds ?? [],
+    [failedNodeIds, currentPlaybackEvent]
+  );
+
   const activeDemoStep = useMemo(() => {
     if (executionSource !== "demo" || !isDemoCapable || demoSteps.length === 0) {
       return null;
     }
     const total = demoSteps.length;
-    const idx = demoStepIndex >= 0 && demoStepIndex < total ? demoStepIndex : 0;
+    const candidate =
+      typeof currentPlaybackEvent?.sequenceNumber === "number"
+        ? currentPlaybackEvent.sequenceNumber
+        : playback.stepIndex >= 0 && playback.stepIndex < total
+        ? playback.stepIndex
+        : demoStepIndex >= 0 && demoStepIndex < total
+        ? demoStepIndex
+        : 0;
+    const idx = Math.max(0, Math.min(total - 1, candidate));
     return { idx, total, step: demoSteps[idx] };
-  }, [executionSource, isDemoCapable, demoSteps, demoStepIndex]);
+  }, [
+    executionSource,
+    isDemoCapable,
+    demoSteps,
+    currentPlaybackEvent?.sequenceNumber,
+    playback.stepIndex,
+    demoStepIndex,
+  ]);
 
-  const agenticActiveStepIndex =
-    executionSource === "real" &&
-    (playback.status === "playing" || playback.status === "paused") &&
-    playback.stepIndex >= 0
-      ? playback.stepIndex
-      : undefined;
+  const agenticActiveStepIndex = useMemo(() => {
+    if (executionSource !== "real") return undefined;
+    if (typeof currentPlaybackEvent?.sequenceNumber === "number") {
+      return currentPlaybackEvent.sequenceNumber;
+    }
+    if (
+      (resolvedPlaybackStatus === "playing" ||
+        resolvedPlaybackStatus === "paused" ||
+        resolvedPlaybackStatus === "completed") &&
+      playback.stepIndex >= 0
+    ) {
+      return playback.stepIndex;
+    }
+    return undefined;
+  }, [
+    executionSource,
+    currentPlaybackEvent?.sequenceNumber,
+    resolvedPlaybackStatus,
+    playback.stepIndex,
+  ]);
+
+  const handleTimelineItemClick = useCallback(
+    (stepIndex: number, nodeId: string) => {
+      if (onSeekPlayback) {
+        onSeekPlayback(stepIndex);
+        onSelectNode(nodeId);
+        return;
+      }
+      onSelectTimelineStep?.(stepIndex, nodeId);
+    },
+    [onSeekPlayback, onSelectNode, onSelectTimelineStep]
+  );
 
   const agenticReconstructedState = useMemo(
     () =>
@@ -780,13 +884,29 @@ export function Scene3DViewport({
       };
     }
     if (executionSource === "demo") {
-      const activeInDemo = demoActiveNodeSet.has(selectedNode.id);
+      const activeInDemo =
+        demoActiveNodeSet.has(selectedNode.id) ||
+        resolvedActiveNodeIds.includes(selectedNode.id);
+      const completedInDemo =
+        !activeInDemo && resolvedCompletedNodeIds.includes(selectedNode.id);
+      if (activeInDemo) {
+        return {
+          label: "demo · active",
+          color: "#f59e0b",
+          className: "border-amber-400/60 bg-amber-500/20 text-amber-200",
+        };
+      }
+      if (completedInDemo) {
+        return {
+          label: "demo · completed",
+          color: "#10b981",
+          className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
+        };
+      }
       return {
-        label: activeInDemo ? "demo · active" : "demo",
-        color: "#f59e0b",
-        className: activeInDemo
-          ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
-          : "border-purple-500/40 bg-purple-500/10 text-purple-300",
+        label: "demo",
+        color: "#c084fc",
+        className: "border-purple-500/40 bg-purple-500/10 text-purple-300",
       };
     }
     if (executionSource === "real" && selectedNode.status) {
@@ -824,6 +944,8 @@ export function Scene3DViewport({
     executionSource,
     executionError,
     demoActiveNodeSet,
+    resolvedActiveNodeIds,
+    resolvedCompletedNodeIds,
   ]);
 
   const modularStaleMetricsNotice = useMemo(() => {
@@ -1025,6 +1147,13 @@ export function Scene3DViewport({
                     className="rounded-full border border-cyan-500/50 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-cyan-300"
                   >
                     REAL EXECUTION · RUNNING
+                  </span>
+                ) : effectivePlaybackStatus === "cancelled" ? (
+                  <span
+                    data-testid="execution-source-badge"
+                    className="rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300"
+                  >
+                    REAL EXECUTION · CANCELLED
                   </span>
                 ) : executionError ? (
                   <span
@@ -1350,83 +1479,6 @@ export function Scene3DViewport({
             </div>
           )}
 
-          {/* Inline Demo Step Strip (only visible when Demo mode is active) */}
-          {activeDemoStep && (
-            <div
-              role="region"
-              aria-label="Simulated demo playback controls"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/35 bg-gradient-to-r from-violet-950/60 via-slate-950/90 to-amber-950/40 px-2.5 py-1.5 text-[11px]"
-            >
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <div className="inline-flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    aria-label="Previous demo step"
-                    onClick={() => onStepDemo?.(-1)}
-                    className="rounded border border-slate-700 bg-slate-900 p-1 text-slate-200 hover:border-amber-400/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={
-                      isDemoPlaying ? "Pause demo playback" : "Play demo playback"
-                    }
-                    aria-pressed={isDemoPlaying}
-                    onClick={() => onToggleDemoPlay?.()}
-                    className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-medium text-amber-200 hover:bg-amber-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                  >
-                    {isDemoPlaying ? (
-                      <>
-                        <Pause className="h-3 w-3" />
-                        Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="h-3 w-3" />
-                        Play
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next demo step"
-                    onClick={() => onStepDemo?.(1)}
-                    className="rounded border border-slate-700 bg-slate-900 p-1 text-slate-200 hover:border-amber-400/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                  >
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <span
-                  className="rounded-full border px-1.5 py-0.5 text-[10px] font-medium shrink-0"
-                  title={LANE_LABELS[activeDemoStep.step.phase]}
-                  style={{
-                    borderColor: `${LANE_COLORS[activeDemoStep.step.phase]}66`,
-                    backgroundColor: `${LANE_COLORS[activeDemoStep.step.phase]}1f`,
-                    color: LANE_COLORS[activeDemoStep.step.phase],
-                  }}
-                >
-                  {getLaneShortLabel(activeDemoStep.step.phase, isAdvanced3d, isModular3d)}
-                </span>
-                <span className="font-semibold text-white shrink-0">
-                  {activeDemoStep.step.label}
-                </span>
-                <span className="text-slate-300 truncate">
-                  {activeDemoStep.step.summary}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 text-[10px]">
-                <span className="font-mono text-slate-400">
-                  {activeDemoStep.idx + 1}/{activeDemoStep.total}
-                </span>
-                <span className="text-amber-300/90">
-                  Simulated animation — no backend call, no real metrics
-                </span>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Main Interactive Canvas + Inspector */}
@@ -1454,8 +1506,14 @@ export function Scene3DViewport({
                   selectedNodeId={selectedNodeId}
                   selectedEdgeId={selectedEdgeId}
                   hoveredNodeId={hoveredNodeId}
-                  activeNodeIds={activeNodeIds}
+                  activeNodeIds={resolvedActiveNodeIds}
+                  activeEdgeIds={resolvedActiveEdgeIds}
+                  completedNodeIds={resolvedCompletedNodeIds}
+                  completedEdgeIds={resolvedCompletedEdgeIds}
+                  failedNodeIds={resolvedFailedNodeIds}
                   isRunning={isRunning}
+                  isPlaybackPlaying={isPlaybackPlaying}
+                  playbackSpeed={resolvedPlaybackSpeed}
                   executionSource={executionSource}
                   demoActiveNodeIds={demoActiveNodeIds}
                   demoActiveEdgeIds={demoActiveEdgeIds}
@@ -2960,7 +3018,11 @@ export function Scene3DViewport({
                 <span
                   data-testid="inspector-execution-state"
                   className={`font-mono shrink-0 ${
-                    executionError && !isRunning && executionSource === "real"
+                    effectivePlaybackStatus === "cancelled" &&
+                    !isRunning &&
+                    executionSource === "real"
+                      ? "text-amber-300"
+                      : executionError && !isRunning && executionSource === "real"
                       ? "text-red-300"
                       : "text-cyan-300"
                   }`}
@@ -2969,15 +3031,58 @@ export function Scene3DViewport({
                     ? "demo"
                     : isRunning
                     ? "running"
+                    : effectivePlaybackStatus === "cancelled" &&
+                      executionSource === "real"
+                    ? "cancelled"
                     : executionError && executionSource === "real"
                     ? "error"
-                    : playback.status}
+                    : resolvedPlaybackStatus}
                 </span>
               </div>
+              {currentPlaybackEvent && executionSource !== "static" && (
+                <div
+                  data-testid="inspector-active-playback-event"
+                  className="rounded border border-slate-800/80 bg-slate-900/70 px-2 py-1.5 text-[10px] space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-200 truncate">
+                      Step {currentPlaybackEvent.sequenceNumber + 1}
+                      {playbackTimeline?.totalSteps
+                        ? `/${playbackTimeline.totalSteps}`
+                        : ""}
+                      {" · "}
+                      {currentPlaybackEvent.label}
+                    </span>
+                    <span className="font-mono text-[9.5px] text-slate-400 shrink-0">
+                      {currentPlaybackEvent.durationMs != null
+                        ? `${currentPlaybackEvent.durationMs.toFixed(1)} ms`
+                        : "N/A"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px] text-slate-400">
+                    <span>
+                      Status:{" "}
+                      <span className="font-mono text-slate-200">
+                        {currentPlaybackEvent.status}
+                      </span>
+                    </span>
+                    <span>
+                      Decision:{" "}
+                      <span className="font-mono text-slate-200">
+                        {currentPlaybackEvent.decision ?? "N/A"}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+              )}
               {executionError && executionSource === "real" && !isRunning && (
                 <div
                   role="alert"
-                  className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[10px] leading-snug text-red-200 break-words"
+                  className={`rounded border px-2 py-1.5 text-[10px] leading-snug break-words ${
+                    effectivePlaybackStatus === "cancelled"
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                      : "border-red-500/40 bg-red-500/10 text-red-200"
+                  }`}
                 >
                   {executionError}
                 </div>
@@ -3816,7 +3921,7 @@ export function Scene3DViewport({
                               key={agenticStep.id}
                               type="button"
                               onClick={() =>
-                                onSelectTimelineStep?.(idx, targetNodeId)
+                                handleTimelineItemClick(idx, targetNodeId)
                               }
                               className={`w-full rounded border px-2 py-1 text-left transition-colors ${
                                 isCurrent
@@ -3867,7 +3972,7 @@ export function Scene3DViewport({
                               key={`${ev.step}-${ev.iteration}-${idx}`}
                               type="button"
                               onClick={() =>
-                                onSelectTimelineStep?.(idx, matchedNodeId)
+                                handleTimelineItemClick(idx, matchedNodeId)
                               }
                               className={`w-full rounded border px-2 py-1 text-left transition-colors ${
                                 isCurrent

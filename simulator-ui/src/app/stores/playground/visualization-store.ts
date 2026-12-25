@@ -7,11 +7,18 @@ import type {
   ExecutionSource,
   GraphFilterState,
   GraphSelection,
+  PlaybackOutcome,
+  PlaybackSpeed,
   PlaybackState,
   RendererMode,
   SelectedComponent,
   VisualizationState,
 } from "@/app/playground/visualization/types";
+import {
+  clampStepIndex,
+  getNextStepIndex,
+  getPrevStepIndex,
+} from "../../playground/visualization/playback";
 
 const INITIAL_PLAYBACK: PlaybackState = {
   status: "idle",
@@ -74,6 +81,14 @@ interface VisualizationActions {
   setHoveredNodeId: (nodeId: string | null) => void;
   clearHoveredNodeId: (nodeId: string) => void;
   setPlayback: (patch: Partial<PlaybackState>) => void;
+  startPlayback: (totalSteps: number) => void;
+  pausePlayback: () => void;
+  resumePlayback: (totalSteps: number) => void;
+  restartPlayback: (totalSteps: number, autoPlay?: boolean) => void;
+  seekPlayback: (stepIndex: number, totalSteps: number) => void;
+  stepPlayback: (delta: number, totalSteps: number, wrap?: boolean) => void;
+  setPlaybackSpeed: (speed: PlaybackSpeed) => void;
+  completePlayback: (totalSteps: number) => void;
   syncExecution: (payload: {
     architectureId: StrategyId;
     executionId: string | null;
@@ -81,6 +96,7 @@ interface VisualizationActions {
     events: ExecutionEvent[];
     metrics: ExecutionMetricsSnapshot | null;
     graphPayload?: GraphPayload | null;
+    executionOutcome?: PlaybackOutcome | null;
   }) => void;
   setGraphSelection: (selection: GraphSelection | null) => void;
   setGraphFilters: (patch: Partial<GraphFilterState>) => void;
@@ -112,6 +128,7 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
   selected: null,
   hoveredNodeId: null,
   playback: INITIAL_PLAYBACK,
+  executionOutcome: null,
   metrics: null,
   graphPayload: null,
   graphSelection: null,
@@ -151,6 +168,7 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         selected: null,
         hoveredNodeId: null,
         graphSelection: null,
+        executionOutcome: null,
         executionSource:
           state.executionSource === "demo" ||
           (state.executionSource === "real" && !hasPreviousRun)
@@ -174,6 +192,232 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
       playback: { ...state.playback, ...patch },
     })),
 
+  startPlayback: (totalSteps) =>
+    set((state) => {
+      const safeTotal =
+        Number.isFinite(totalSteps) && totalSteps > 0
+          ? Math.trunc(totalSteps)
+          : 0;
+      if (safeTotal <= 0) {
+        return {
+          playback: {
+            ...state.playback,
+            status: "idle",
+            stepIndex: -1,
+            totalSteps: 0,
+          },
+          demoStepIndex:
+            state.executionSource === "demo" ? -1 : state.demoStepIndex,
+        };
+      }
+      const nextStepIndex =
+        state.playback.stepIndex >= 0 &&
+        state.playback.stepIndex < safeTotal - 1
+          ? state.playback.stepIndex
+          : 0;
+      return {
+        playback: {
+          ...state.playback,
+          status: "playing",
+          stepIndex: nextStepIndex,
+          totalSteps: safeTotal,
+        },
+        demoStepIndex:
+          state.executionSource === "demo"
+            ? nextStepIndex
+            : state.demoStepIndex,
+      };
+    }),
+
+  pausePlayback: () =>
+    set((state) => ({
+      playback: {
+        ...state.playback,
+        status:
+          state.playback.stepIndex >= 0 || state.playback.totalSteps > 0
+            ? "paused"
+            : "idle",
+      },
+    })),
+
+  resumePlayback: (totalSteps) =>
+    set((state) => {
+      const safeTotal =
+        Number.isFinite(totalSteps) && totalSteps > 0
+          ? Math.trunc(totalSteps)
+          : 0;
+      if (safeTotal <= 0) {
+        return {
+          playback: {
+            ...state.playback,
+            status: "idle",
+            stepIndex: -1,
+            totalSteps: 0,
+          },
+          demoStepIndex:
+            state.executionSource === "demo" ? -1 : state.demoStepIndex,
+        };
+      }
+      const nextStepIndex =
+        state.playback.stepIndex >= 0 &&
+        state.playback.stepIndex < safeTotal - 1
+          ? state.playback.stepIndex
+          : 0;
+      return {
+        playback: {
+          ...state.playback,
+          status: "playing",
+          stepIndex: nextStepIndex,
+          totalSteps: safeTotal,
+        },
+        demoStepIndex:
+          state.executionSource === "demo"
+            ? nextStepIndex
+            : state.demoStepIndex,
+      };
+    }),
+
+  restartPlayback: (totalSteps, autoPlay = true) =>
+    set((state) => {
+      const safeTotal =
+        Number.isFinite(totalSteps) && totalSteps > 0
+          ? Math.trunc(totalSteps)
+          : 0;
+      const nextStepIndex = safeTotal > 0 ? 0 : -1;
+      return {
+        playback: {
+          ...state.playback,
+          status:
+            safeTotal > 0 ? (autoPlay !== false ? "playing" : "paused") : "idle",
+          stepIndex: nextStepIndex,
+          totalSteps: safeTotal,
+        },
+        demoStepIndex:
+          state.executionSource === "demo"
+            ? nextStepIndex
+            : state.demoStepIndex,
+      };
+    }),
+
+  seekPlayback: (stepIndex, totalSteps) =>
+    set((state) => {
+      const safeTotal =
+        Number.isFinite(totalSteps) && totalSteps > 0
+          ? Math.trunc(totalSteps)
+          : 0;
+      if (safeTotal <= 0) {
+        return {
+          playback: {
+            ...state.playback,
+            status: "idle",
+            stepIndex: -1,
+            totalSteps: 0,
+          },
+          demoStepIndex:
+            state.executionSource === "demo" ? -1 : state.demoStepIndex,
+        };
+      }
+      const nextStepIndex = clampStepIndex(stepIndex, safeTotal);
+      return {
+        playback: {
+          ...state.playback,
+          status: state.playback.status === "playing" ? "playing" : "paused",
+          stepIndex: nextStepIndex,
+          totalSteps: safeTotal,
+        },
+        demoStepIndex:
+          state.executionSource === "demo"
+            ? nextStepIndex
+            : state.demoStepIndex,
+      };
+    }),
+
+  stepPlayback: (delta, totalSteps, wrap = false) =>
+    set((state) => {
+      const safeTotal =
+        Number.isFinite(totalSteps) && totalSteps > 0
+          ? Math.trunc(totalSteps)
+          : 0;
+      if (safeTotal <= 0) {
+        return {
+          playback: {
+            ...state.playback,
+            status: "idle",
+            stepIndex: -1,
+            totalSteps: 0,
+          },
+          demoStepIndex:
+            state.executionSource === "demo" ? -1 : state.demoStepIndex,
+        };
+      }
+      const steps = Number.isFinite(delta) ? Math.trunc(delta) : 0;
+      let nextStepIndex =
+        state.playback.stepIndex >= safeTotal
+          ? safeTotal - 1
+          : state.playback.stepIndex;
+      const loop = Boolean(wrap);
+      if (steps > 0) {
+        const count = Math.min(steps, safeTotal + 1);
+        for (let k = 0; k < count; k += 1) {
+          nextStepIndex = getNextStepIndex(nextStepIndex, safeTotal, loop);
+        }
+      } else if (steps < 0) {
+        const count = Math.min(-steps, safeTotal + 1);
+        for (let k = 0; k < count; k += 1) {
+          nextStepIndex = getPrevStepIndex(nextStepIndex, safeTotal, loop);
+        }
+      } else {
+        nextStepIndex = clampStepIndex(
+          nextStepIndex < 0 ? 0 : nextStepIndex,
+          safeTotal
+        );
+      }
+      return {
+        playback: {
+          ...state.playback,
+          status: "paused",
+          stepIndex: nextStepIndex,
+          totalSteps: safeTotal,
+        },
+        demoStepIndex:
+          state.executionSource === "demo"
+            ? nextStepIndex
+            : state.demoStepIndex,
+      };
+    }),
+
+  setPlaybackSpeed: (speed) =>
+    set((state) => ({
+      playback: {
+        ...state.playback,
+        speed:
+          typeof speed === "number" && Number.isFinite(speed) && speed > 0
+            ? speed
+            : 1,
+      },
+    })),
+
+  completePlayback: (totalSteps) =>
+    set((state) => {
+      const safeTotal =
+        Number.isFinite(totalSteps) && totalSteps > 0
+          ? Math.trunc(totalSteps)
+          : 0;
+      const nextStepIndex = safeTotal > 0 ? safeTotal - 1 : -1;
+      return {
+        playback: {
+          ...state.playback,
+          status: safeTotal > 0 ? "completed" : "idle",
+          stepIndex: nextStepIndex,
+          totalSteps: safeTotal,
+        },
+        demoStepIndex:
+          state.executionSource === "demo"
+            ? nextStepIndex
+            : state.demoStepIndex,
+      };
+    }),
+
   syncExecution: ({
     architectureId,
     executionId,
@@ -181,6 +425,7 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
     events,
     metrics,
     graphPayload = null,
+    executionOutcome,
   }) =>
     set((state) => {
       const sameMetrics =
@@ -260,10 +505,17 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         });
       const sameGraph = isSameGraphPayload(state.graphPayload, graphPayload);
       const isNewRun = state.executionId !== executionId;
+      const nextExecutionOutcome: PlaybackOutcome | null = isRunning
+        ? null
+        : executionOutcome !== undefined
+        ? executionOutcome
+        : null;
       const nextExecutionSource: ExecutionSource = isRunning
         ? "real"
         : isNewRun
-        ? events.length > 0 || metrics !== null
+        ? events.length > 0 ||
+          metrics !== null ||
+          nextExecutionOutcome !== null
           ? "real"
           : state.executionSource === "demo" &&
             DEMO_SUPPORTED_STRATEGIES.has(architectureId)
@@ -275,6 +527,7 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         state.isRunning === isRunning &&
         state.architectureId === architectureId &&
         state.executionSource === nextExecutionSource &&
+        (state.executionOutcome ?? null) === nextExecutionOutcome &&
         sameEvents &&
         sameMetrics &&
         sameGraph;
@@ -307,6 +560,7 @@ export const useVisualizationStore = create<VisualizationStore>((set) => ({
         executionId,
         isRunning,
         events,
+        executionOutcome: nextExecutionOutcome,
         metrics,
         graphPayload,
         graphSelection: nextGraphSelection,

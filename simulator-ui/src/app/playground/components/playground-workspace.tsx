@@ -50,7 +50,7 @@ import {
   getModularCompatibilityWarnings,
 } from "../helpers";
 import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
-import type { AgenticPlanConfig } from "../visualization/types";
+import type { AgenticPlanConfig, PlaybackOutcome } from "../visualization/types";
 import { buildExecutionId, toMetricsSnapshot } from "../visualization/plans";
 import { AgentTracePanel } from "./agent-trace-panel";
 import { ArchitectureRenderer } from "./architecture-renderer";
@@ -167,22 +167,45 @@ export function PlaygroundWorkspace() {
     [strategies, strategy]
   );
 
+  const activeResult = useMemo(
+    () => (result?.strategy === strategy ? result : null),
+    [result, strategy]
+  );
+
+  const executionOutcome = useMemo<PlaybackOutcome | null>(() => {
+    if (isRunning) return null;
+    if (errorMessage === "Execution cancelled by user.") return "cancelled";
+    if (errorMessage || activeResult?.error) return "failed";
+    if (activeResult) return "completed";
+    return null;
+  }, [isRunning, errorMessage, activeResult]);
+
   // Keep shared visualization store synchronized from the single execution owner.
   useEffect(() => {
     setVizArchitectureId(strategy);
   }, [strategy, setVizArchitectureId]);
 
   useEffect(() => {
-    const activeResult = result?.strategy === strategy ? result : null;
+    const singleRunning = mode === "single" ? isRunning : false;
+    const syncedOutcome: PlaybackOutcome | null = singleRunning
+      ? null
+      : mode === "single"
+      ? executionOutcome
+      : activeResult?.error
+      ? "failed"
+      : activeResult
+      ? "completed"
+      : null;
     syncVizExecution({
       architectureId: strategy,
       executionId: buildExecutionId(activeResult),
-      isRunning: mode === "single" ? isRunning : false,
+      isRunning: singleRunning,
       events: activeResult?.trace ?? [],
       metrics: toMetricsSnapshot(activeResult),
       graphPayload: activeResult?.graph ?? null,
+      executionOutcome: syncedOutcome,
     });
-  }, [strategy, result, isRunning, mode, syncVizExecution]);
+  }, [strategy, activeResult, isRunning, mode, executionOutcome, syncVizExecution]);
 
   const configuredProviders = useMemo(
     () => (meta?.providers || []).filter((p) => p.configured),
@@ -1055,9 +1078,14 @@ export function PlaygroundWorkspace() {
             <ArchitectureRenderer
               strategy={strategy}
               strategyMeta={activeMeta}
-              trace={result?.strategy === strategy ? result.trace : []}
+              trace={activeResult ? activeResult.trace : []}
               isRunning={isRunning}
-              executionError={errorMessage || (result?.strategy === strategy ? result.error : null)}
+              executionError={errorMessage || (activeResult ? activeResult.error : null)}
+              executionOutcome={
+                strategy === activeResult?.strategy || errorMessage
+                  ? executionOutcome
+                  : null
+              }
               modularConfig={
                 strategy === "modular"
                   ? {

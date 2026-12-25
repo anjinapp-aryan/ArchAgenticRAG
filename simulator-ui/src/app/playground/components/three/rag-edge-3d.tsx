@@ -25,6 +25,10 @@ interface RagEdge3DProps {
   isRunning: boolean;
   executionSource?: ExecutionSource;
   isDemoActive?: boolean;
+  isActivePlaybackEdge?: boolean;
+  isCompletedPlaybackEdge?: boolean;
+  isPlaybackPlaying?: boolean;
+  playbackSpeed?: number;
   hideUnfocusedLabel?: boolean;
   onSelect: (edgeId: string) => void;
 }
@@ -50,6 +54,10 @@ export function RagEdge3D({
   isRunning,
   executionSource = "static",
   isDemoActive = false,
+  isActivePlaybackEdge = false,
+  isCompletedPlaybackEdge = false,
+  isPlaybackPlaying = false,
+  playbackSpeed = 1,
   hideUnfocusedLabel = false,
   onSelect,
 }: RagEdge3DProps) {
@@ -368,9 +376,17 @@ export function RagEdge3D({
       renderDashed,
     ]);
 
-  const isEmphasized = isSelected || isHighlighted || isDemoActive;
+  const isEmphasized =
+    isSelected || isHighlighted || isDemoActive || isActivePlaybackEdge;
+  const isCompletedEdge = isCompletedPlaybackEdge && !isEmphasized;
   const tubeRadius =
-    isSelected || isDemoActive ? 0.064 : isHighlighted ? 0.056 : 0.036;
+    isSelected || isDemoActive || isActivePlaybackEdge
+      ? 0.064
+      : isHighlighted
+      ? 0.056
+      : isCompletedEdge
+      ? 0.044
+      : 0.036;
 
   const agenticColor = !isAgenticEdge
     ? null
@@ -415,6 +431,8 @@ export function RagEdge3D({
   const opacity = isDimmed
     ? isExplicitInactive || isInactiveBypass || isDisabledRerankEdge
       ? 0.12
+      : isCompletedEdge
+      ? 0.62
       : executionSource === "demo"
       ? 0.34
       : 0.16
@@ -428,12 +446,14 @@ export function RagEdge3D({
     ? 0.28
     : isActiveBypass
     ? 0.88
+    : isCompletedEdge
+    ? 0.78
     : isPassthroughEdge
     ? 0.5
     : 0.66;
 
   const emissiveIntensity =
-    isSelected || isDemoActive
+    isSelected || isDemoActive || isActivePlaybackEdge
       ? 0.9
       : isHighlighted
       ? 0.78
@@ -441,38 +461,50 @@ export function RagEdge3D({
       ? 0.12
       : isActiveBypass
       ? 0.55
+      : isCompletedEdge
+      ? 0.44
       : executionSource === "real" && isRunning
       ? 0.58
       : 0.3;
 
   const canShowPacket =
-    !isDimmed &&
+    executionSource !== "static" &&
     !isExplicitInactive &&
     !isInactiveBypass &&
-    !isDisabledRerankEdge;
+    !isDisabledRerankEdge &&
+    (!isDimmed ||
+      isActivePlaybackEdge ||
+      isDemoActive ||
+      isSelected ||
+      isHighlighted) &&
+    (isActivePlaybackEdge ||
+      isDemoActive ||
+      isSelected ||
+      isHighlighted ||
+      isRunning ||
+      executionSource === "demo");
 
   const shouldAnimatePacket =
-    canShowPacket &&
-    !reducedMotion &&
-    ((executionSource === "demo" && (isDemoActive || !isDimmed)) ||
-      (executionSource === "real" && (isRunning || isHighlighted || isSelected)) ||
-      (executionSource === "static" && (isHighlighted || isSelected)));
+    canShowPacket && !reducedMotion && (isPlaybackPlaying || isRunning);
 
   useFrame((_, rawDelta) => {
     if (!pulseRef.current) return;
     if (!shouldAnimatePacket) {
-      curve.getPointAt(0.5, tempPointRef.current);
+      const holdT = reducedMotion ? 0.5 : progressRef.current;
+      curve.getPointAt(holdT, tempPointRef.current);
       pulseRef.current.position.copy(tempPointRef.current);
       return;
     }
     const delta = Math.min(rawDelta, 0.1);
-    const speed = isDemoActive
-      ? 0.62
-      : isSelected || isHighlighted || isRunning
-      ? 0.52
-      : executionSource === "demo"
-      ? 0.18
-      : 0.22;
+    const baseSpeed =
+      isDemoActive || isActivePlaybackEdge
+        ? 0.62
+        : isSelected || isHighlighted || isRunning
+        ? 0.52
+        : executionSource === "demo"
+        ? 0.18
+        : 0.22;
+    const speed = baseSpeed * Math.max(0.5, playbackSpeed ?? 1);
     progressRef.current = (progressRef.current + delta * speed) % 1;
     // Reuse pre-allocated Vector3 to avoid per-frame GC allocations.
     curve.getPointAt(progressRef.current, tempPointRef.current);
@@ -488,7 +520,7 @@ export function RagEdge3D({
     edge.packetLabel &&
       (isAgenticEdge
         ? isSelected
-        : isSelected || isHighlighted || isDemoActive)
+        : isSelected || isHighlighted || isDemoActive || isActivePlaybackEdge)
   );
 
   const showEdgeLabel =
@@ -570,7 +602,11 @@ export function RagEdge3D({
         <mesh ref={pulseRef}>
           <sphereGeometry
             args={[
-              isDemoActive ? 0.105 : isHighlighted || isSelected ? 0.09 : 0.064,
+              isDemoActive || isActivePlaybackEdge
+                ? 0.105
+                : isHighlighted || isSelected
+                ? 0.09
+                : 0.064,
               12,
               12,
             ]}
@@ -597,7 +633,7 @@ export function RagEdge3D({
             aria-pressed={isSelected}
             aria-label={`Select connection ${edge.label}`}
             className={`pointer-events-auto whitespace-nowrap rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
-              isSelected || isDemoActive
+              isSelected || isDemoActive || isActivePlaybackEdge
                 ? "border-cyan-300/90 bg-slate-900/95 text-cyan-100"
                 : isHighlighted
                 ? "border-slate-400/80 bg-slate-900/90 text-slate-100"

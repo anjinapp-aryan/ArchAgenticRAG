@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
-import type { Group } from "three";
+import type { Group, Mesh, MeshBasicMaterial } from "three";
 import type {
   ArchitectureNode,
   ExecutionSource,
@@ -26,6 +26,9 @@ interface RagNode3DProps {
   isRunning: boolean;
   executionSource?: ExecutionSource;
   isDemoActive?: boolean;
+  isCompletedPlaybackNode?: boolean;
+  isFailedPlaybackNode?: boolean;
+  isPlaybackPlaying?: boolean;
   onSelect: (nodeId: string) => void;
   onHover: (nodeId: string | null) => void;
   onHoverEnd?: (nodeId: string) => void;
@@ -65,12 +68,17 @@ export function RagNode3D({
   isRunning,
   executionSource = "static",
   isDemoActive = false,
+  isCompletedPlaybackNode = false,
+  isFailedPlaybackNode = false,
+  isPlaybackPlaying = false,
   onSelect,
   onHover,
   onHoverEnd,
 }: RagNode3DProps) {
   const groupRef = useRef<Group>(null);
   const crystalRef = useRef<Group>(null);
+  const ringMeshRef = useRef<Mesh>(null);
+  const ringMatRef = useRef<MeshBasicMaterial>(null);
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
       return false;
@@ -241,10 +249,20 @@ export function RagNode3D({
     node.status,
   ]);
 
-  const accentColor =
-    executionSource === "demo" && isDemoActive
-      ? "#c084fc"
-      : statusColor ?? baseColor;
+  const isActivePlayback = isActiveStep || isDemoActive;
+  const isFailedNode = isFailedPlaybackNode || node.status === "error";
+  const isCompletedNode =
+    isCompletedPlaybackNode && !isActivePlayback && !isFailedNode;
+
+  const accentColor = isFailedNode
+    ? "#ef4444"
+    : executionSource === "demo" && isActivePlayback
+    ? "#c084fc"
+    : isActiveStep && executionSource === "real"
+    ? statusColor ?? "#22d3ee"
+    : isCompletedNode
+    ? "#10b981"
+    : statusColor ?? baseColor;
 
   const isHighlighted = isSelected || isHovered || isActiveStep || isDemoActive;
   const isMutedInactive = isPassthrough || isDisabledOptional;
@@ -253,14 +271,20 @@ export function RagNode3D({
     ? isMutedInactive
       ? 0.42
       : 0.92
-    : isDemoActive
+    : isFailedNode
+    ? 0.86
+    : isActivePlayback
     ? isMutedInactive
       ? 0.48
       : 0.84
-    : isHovered || isActiveStep
+    : isHovered
     ? isMutedInactive
       ? 0.34
       : 0.7
+    : isCompletedNode
+    ? isMutedInactive
+      ? 0.18
+      : 0.42
     : isNeighbor
     ? isMutedInactive
       ? 0.16
@@ -276,32 +300,43 @@ export function RagNode3D({
     : 0.28;
 
   const bodyOpacity = isDimmed
-    ? executionSource === "demo"
+    ? isCompletedNode
+      ? 0.76
+      : executionSource === "demo"
       ? 0.56
       : 0.38
     : isMutedInactive
     ? 0.58
     : 0.96;
 
+  const baseRingOpacity =
+    isFailedNode || isSelected || isActivePlayback
+      ? 0.92
+      : isCompletedNode
+      ? 0.42
+      : 0.65;
+
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.1);
     const t = state.clock.elapsedTime;
+    const isAnimatingPlayback =
+      (isPlaybackPlaying || isRunning) && !reducedMotion;
+
     if (groupRef.current) {
       if (reducedMotion) {
         groupRef.current.position.y = node.position3d[1];
       } else {
         const shouldFloat =
           isSelected ||
-          isDemoActive ||
-          (executionSource === "real" &&
-            !isMutedInactive &&
-            (isRunning || isActiveStep));
-        const floatAmp =
-          isSelected || isDemoActive
-            ? 0.075
-            : shouldFloat
-            ? 0.045
-            : 0.0;
+          (isActivePlayback && isAnimatingPlayback) ||
+          (executionSource === "real" && !isMutedInactive && isRunning);
+        const floatAmp = isSelected
+          ? 0.075
+          : isActivePlayback && isAnimatingPlayback
+          ? 0.07
+          : shouldFloat
+          ? 0.045
+          : 0.0;
         const offset = node.position3d[0] * 0.35;
         const targetY =
           node.position3d[1] +
@@ -309,19 +344,40 @@ export function RagNode3D({
         groupRef.current.position.y +=
           (targetY - groupRef.current.position.y) * Math.min(1, delta * 6);
       }
-      const targetScale = isSelected ? 1.09 : isDemoActive ? 1.06 : isHovered ? 1.05 : 1.0;
+      const targetScale = isSelected
+        ? 1.09
+        : isActivePlayback
+        ? 1.06
+        : isHovered
+        ? 1.05
+        : 1.0;
       const nextScale =
         groupRef.current.scale.x +
         (targetScale - groupRef.current.scale.x) * Math.min(1, delta * 10);
       groupRef.current.scale.setScalar(nextScale);
     }
+
+    if (ringMeshRef.current && ringMatRef.current) {
+      if (isActivePlayback && isAnimatingPlayback) {
+        const pulse = Math.sin(t * 3.2);
+        ringMeshRef.current.scale.setScalar(1 + 0.055 * pulse);
+        ringMatRef.current.opacity = 0.72 + 0.22 * pulse;
+      } else {
+        ringMeshRef.current.scale.setScalar(1);
+        ringMatRef.current.opacity = baseRingOpacity;
+      }
+    }
+
     if (crystalRef.current && !reducedMotion) {
-      const spinSpeed =
-        isSelected || isDemoActive || isActiveStep
-          ? 1.25
-          : executionSource === "static"
-          ? 0.22
-          : 0.5;
+      const isPlaybackPaused =
+        executionSource !== "static" && !isPlaybackPlaying && !isRunning;
+      const spinSpeed = isPlaybackPaused
+        ? 0
+        : isSelected || isActivePlayback
+        ? 1.25
+        : executionSource === "static"
+        ? 0.22
+        : 0.5;
       crystalRef.current.rotation.y += delta * spinSpeed;
     }
   });
@@ -1694,20 +1750,43 @@ export function RagNode3D({
         </mesh>
       )}
 
-      {/* Selection, demo & hover floor indicator ring */}
-      {isHighlighted && (
-        <mesh position={[0, -0.58, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Selection, active playback, failed, completed & hover floor indicator ring */}
+      {(isHighlighted || isFailedNode || isCompletedNode) && (
+        <mesh
+          ref={ringMeshRef}
+          position={[0, -0.58, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        >
           <ringGeometry
             args={[
               isSharedBiEncoder ? 1.06 : 0.96,
-              isSelected ? (isSharedBiEncoder ? 1.26 : 1.16) : isSharedBiEncoder ? 1.18 : 1.08,
+              isSelected || isActivePlayback || isFailedNode
+                ? isSharedBiEncoder
+                  ? 1.26
+                  : 1.16
+                : isSharedBiEncoder
+                ? 1.18
+                : 1.08,
               40,
             ]}
           />
           <meshBasicMaterial
-            color={isSelected ? "#22d3ee" : isDemoActive ? "#c084fc" : accentColor}
+            ref={ringMatRef}
+            color={
+              isFailedNode
+                ? "#ef4444"
+                : isSelected
+                ? "#22d3ee"
+                : isDemoActive || (executionSource === "demo" && isActiveStep)
+                ? "#c084fc"
+                : isActiveStep
+                ? "#22d3ee"
+                : isCompletedNode
+                ? "#10b981"
+                : accentColor
+            }
             transparent
-            opacity={isSelected || isDemoActive ? 0.92 : 0.65}
+            opacity={baseRingOpacity}
           />
         </mesh>
       )}
@@ -1773,10 +1852,16 @@ export function RagNode3D({
           className={`pointer-events-auto select-none whitespace-nowrap rounded-md border text-center shadow-lg backdrop-blur-sm transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
             isCompactLabel ? "px-1.5 py-0.5" : "px-2 py-0.5"
           } ${
-            isSelected
+            isFailedNode
+              ? "border-red-400 bg-red-950/90 text-red-100"
+              : isSelected
               ? "border-cyan-400 bg-slate-900/95 text-cyan-100"
-              : isDemoActive
+              : isDemoActive || (executionSource === "demo" && isActiveStep)
               ? "border-purple-400 bg-slate-900/95 text-purple-100"
+              : isActiveStep
+              ? "border-cyan-400 bg-slate-900/95 text-cyan-100"
+              : isCompletedNode
+              ? "border-emerald-500/70 bg-slate-900/90 text-emerald-100"
               : isHovered
               ? "border-slate-400/80 bg-slate-900/90 text-white"
               : isDimmed

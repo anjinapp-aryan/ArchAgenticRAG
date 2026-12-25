@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { AlertTriangle, Box, Layers, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
@@ -13,25 +13,27 @@ import type {
   ExecutionSource,
   GraphPlanConfig,
   ModularPlanConfig,
+  PlaybackOutcome,
+  PlaybackSpeed,
   RendererMode,
 } from "../visualization/types";
 import {
-  buildAdvancedDemoSteps,
-  buildAgenticDemoSteps,
-  buildGraphDemoSteps,
-  buildModularDemoSteps,
+  buildPlaybackTimeline,
+  clampStepIndex,
+  deriveEffectivePlaybackStatus,
+  getNextStepIndex,
+  getPlaybackFrameAt,
+  getPlaybackStepIntervalMs,
+} from "../visualization/playback";
+import {
   buildVisualizationPlan,
-  getActiveNodeIdsForStep,
-  NAIVE_RAG_DEMO_STEPS,
   resolveSelectedEdgeId,
   resolveSelectedNodeId,
   type GraphDemoPhase,
-  type GraphDemoStep,
 } from "../visualization/plans";
 import { ArchitectureDiagram } from "./architecture-diagram";
+import { PlaybackControlBar } from "./playback-control-bar";
 import { Scene3DErrorBoundary } from "./three/scene-3d-error-boundary";
-
-const DEMO_STEP_INTERVAL_MS = 2200;
 
 const Scene3DViewport = dynamic(
   () => import("./three/scene-3d-viewport").then((mod) => mod.Scene3DViewport),
@@ -55,6 +57,7 @@ interface ArchitectureRendererProps {
   trace?: TraceEvent[];
   isRunning?: boolean;
   executionError?: string | null;
+  executionOutcome?: PlaybackOutcome | null;
   modularConfig?: ModularPlanConfig;
   advancedConfig?: AdvancedPlanConfig;
   graphConfig?: GraphPlanConfig;
@@ -71,6 +74,7 @@ export function ArchitectureRenderer({
   trace = [],
   isRunning = false,
   executionError = null,
+  executionOutcome,
   modularConfig,
   advancedConfig,
   graphConfig,
@@ -83,6 +87,8 @@ export function ArchitectureRenderer({
   const rendererMode = useVisualizationStore((s) => s.rendererMode);
   const executionSource = useVisualizationStore((s) => s.executionSource);
   const demoStepIndex = useVisualizationStore((s) => s.demoStepIndex);
+  const executionId = useVisualizationStore((s) => s.executionId);
+  const storeExecutionOutcome = useVisualizationStore((s) => s.executionOutcome);
   const selected = useVisualizationStore((s) => s.selected);
   const hoveredNodeId = useVisualizationStore((s) => s.hoveredNodeId);
   const playback = useVisualizationStore((s) => s.playback);
@@ -97,9 +103,16 @@ export function ArchitectureRenderer({
 
   const setRendererMode = useVisualizationStore((s) => s.setRendererMode);
   const setExecutionSource = useVisualizationStore((s) => s.setExecutionSource);
-  const setDemoStepIndex = useVisualizationStore((s) => s.setDemoStepIndex);
   const setSelected = useVisualizationStore((s) => s.setSelected);
   const setPlayback = useVisualizationStore((s) => s.setPlayback);
+  const startPlayback = useVisualizationStore((s) => s.startPlayback);
+  const pausePlayback = useVisualizationStore((s) => s.pausePlayback);
+  const resumePlayback = useVisualizationStore((s) => s.resumePlayback);
+  const restartPlayback = useVisualizationStore((s) => s.restartPlayback);
+  const seekPlayback = useVisualizationStore((s) => s.seekPlayback);
+  const stepPlayback = useVisualizationStore((s) => s.stepPlayback);
+  const setPlaybackSpeed = useVisualizationStore((s) => s.setPlaybackSpeed);
+  const completePlayback = useVisualizationStore((s) => s.completePlayback);
   const setHoveredNodeId = useVisualizationStore((s) => s.setHoveredNodeId);
   const clearHoveredNodeId = useVisualizationStore((s) => s.clearHoveredNodeId);
   const setGraphSelection = useVisualizationStore((s) => s.setGraphSelection);
@@ -109,7 +122,6 @@ export function ArchitectureRenderer({
   const setWebglError = useVisualizationStore((s) => s.setWebglError);
   const resetSelection = useVisualizationStore((s) => s.resetSelection);
 
-  const [isDemoPlaying, setIsDemoPlaying] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [hoveredGraphEntityId, setHoveredGraphEntityId] = useState<string | null>(
     null
@@ -118,10 +130,19 @@ export function ArchitectureRenderer({
   const resolvedGraphPayload =
     graphPayloadProp !== undefined ? graphPayloadProp : storeGraphPayload;
 
-  const hasRealRun =
-    trace.length > 0 || metrics !== null || isRunning || Boolean(executionError);
+  const effectiveOutcome: PlaybackOutcome | null =
+    executionOutcome !== undefined
+      ? executionOutcome
+      : storeExecutionOutcome ?? null;
 
-  // Respect prefers-reduced-motion: never auto-advance demo playback when reduced motion is requested.
+  const hasRealRun =
+    trace.length > 0 ||
+    metrics !== null ||
+    isRunning ||
+    Boolean(executionError) ||
+    effectiveOutcome !== null;
+
+  // Respect prefers-reduced-motion: never auto-advance playback when reduced motion is requested.
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
       return;
@@ -131,12 +152,12 @@ export function ArchitectureRenderer({
     const handleChange = (event: MediaQueryListEvent) => {
       setPrefersReducedMotion(event.matches);
       if (event.matches) {
-        setIsDemoPlaying(false);
+        pausePlayback();
       }
     };
     mq.addEventListener("change", handleChange);
     return () => mq.removeEventListener("change", handleChange);
-  }, []);
+  }, [pausePlayback]);
 
   const isDemoSupported =
     strategy === "naive" ||
@@ -145,59 +166,134 @@ export function ArchitectureRenderer({
     strategy === "graph" ||
     strategy === "agentic";
 
-  const activeDemoSteps = useMemo(() => {
-    if (strategy === "agentic") {
-      return buildAgenticDemoSteps(agenticConfig);
-    }
-    if (strategy === "graph") {
-      return buildGraphDemoSteps(graphConfig);
-    }
-    if (strategy === "modular") {
-      return buildModularDemoSteps(modularConfig);
-    }
-    if (strategy === "advanced") {
-      return buildAdvancedDemoSteps(advancedConfig);
-    }
-    if (strategy === "naive") {
-      return NAIVE_RAG_DEMO_STEPS;
-    }
-    return [];
-  }, [strategy, agenticConfig, graphConfig, modularConfig, advancedConfig]);
+  const playbackTimeline = useMemo(
+    () =>
+      buildPlaybackTimeline({
+        architecture: strategy,
+        rendererMode,
+        executionSource,
+        executionId,
+        query,
+        trace,
+        advancedConfig,
+        modularConfig,
+        graphConfig,
+        agenticConfig,
+        executionError,
+      }),
+    [
+      strategy,
+      rendererMode,
+      executionSource,
+      executionId,
+      query,
+      trace,
+      advancedConfig,
+      modularConfig,
+      graphConfig,
+      agenticConfig,
+      executionError,
+    ]
+  );
 
-  // Stop local demo playback whenever leaving demo mode or switching off supported strategies.
+  const currentStepIndex = useMemo(() => {
+    if (executionSource === "static" || playbackTimeline.totalSteps <= 0) {
+      return -1;
+    }
+    if (executionSource === "demo") {
+      const candidate =
+        demoStepIndex >= 0
+          ? demoStepIndex
+          : playback.stepIndex >= 0
+          ? playback.stepIndex
+          : 0;
+      return clampStepIndex(candidate, playbackTimeline.totalSteps);
+    }
+    const candidate =
+      playback.stepIndex >= 0
+        ? playback.stepIndex
+        : playbackTimeline.totalSteps - 1;
+    return clampStepIndex(candidate, playbackTimeline.totalSteps);
+  }, [
+    executionSource,
+    playbackTimeline.totalSteps,
+    demoStepIndex,
+    playback.stepIndex,
+  ]);
+
+  const currentPlaybackEvent = useMemo(
+    () => getPlaybackFrameAt(playbackTimeline, currentStepIndex),
+    [playbackTimeline, currentStepIndex]
+  );
+
+  const effectivePlaybackStatus = useMemo(
+    () =>
+      deriveEffectivePlaybackStatus({
+        executionSource,
+        playbackStatus: playback.status,
+        executionOutcome: effectiveOutcome,
+        isRunning,
+        totalSteps: playbackTimeline.totalSteps,
+        stepIndex: currentStepIndex,
+      }),
+    [
+      executionSource,
+      playback.status,
+      effectiveOutcome,
+      isRunning,
+      playbackTimeline.totalSteps,
+      currentStepIndex,
+    ]
+  );
+
+  // Stop playback whenever leaving an active timeline source.
   useEffect(() => {
-    if (executionSource !== "demo" || !isDemoSupported) {
-      setIsDemoPlaying(false);
+    if (executionSource === "static" && playback.status === "playing") {
+      setPlayback({ status: "idle", stepIndex: -1, totalSteps: 0 });
     }
-  }, [executionSource, isDemoSupported]);
+  }, [executionSource, playback.status, setPlayback]);
 
-  // Deterministic demo stepping strictly in demo mode for Naive/Advanced RAG (no fake traces or metrics).
+  // One single unified playback timer across 2D & 3D and both Demo & Real modes.
   useEffect(() => {
     if (
-      executionSource !== "demo" ||
-      !isDemoSupported ||
-      rendererMode !== "3d" ||
-      !isDemoPlaying ||
+      playback.status !== "playing" ||
+      isRunning ||
       prefersReducedMotion ||
-      activeDemoSteps.length === 0
+      executionSource === "static" ||
+      playbackTimeline.totalSteps <= 0
     ) {
       return;
     }
-    const total = activeDemoSteps.length;
+    const total = playbackTimeline.totalSteps;
+    const intervalMs = getPlaybackStepIntervalMs(playback.speed);
     const timer = window.setInterval(() => {
-      const prev = useVisualizationStore.getState().demoStepIndex;
-      const base = prev >= 0 && prev < total ? prev : 0;
-      setDemoStepIndex((base + 1) % total);
-    }, DEMO_STEP_INTERVAL_MS);
+      const state = useVisualizationStore.getState();
+      const rawCurr =
+        executionSource === "demo"
+          ? state.demoStepIndex >= 0
+            ? state.demoStepIndex
+            : state.playback.stepIndex
+          : state.playback.stepIndex;
+      const curr = clampStepIndex(rawCurr < 0 ? 0 : rawCurr, total);
+      if (executionSource === "demo") {
+        const nextIdx = getNextStepIndex(curr, total, true);
+        seekPlayback(nextIdx, total);
+      } else if (curr >= total - 1) {
+        completePlayback(total);
+      } else {
+        seekPlayback(curr + 1, total);
+      }
+    }, intervalMs);
     return () => window.clearInterval(timer);
   }, [
-    executionSource,
-    isDemoSupported,
-    rendererMode,
-    isDemoPlaying,
+    playback.status,
+    playback.speed,
+    isRunning,
     prefersReducedMotion,
-    activeDemoSteps.length,
-    setDemoStepIndex,
+    executionSource,
+    playbackTimeline.totalSteps,
+    seekPlayback,
+    completePlayback,
   ]);
 
   // Clear transient hover state when leaving the single-mode architecture view.
@@ -210,8 +306,8 @@ export function ArchitectureRenderer({
   }, [setHoveredNodeId, strategy, rendererMode]);
 
   const activeStepIndex =
-    (playback.status === "playing" || playback.status === "paused") && !isRunning
-      ? playback.stepIndex
+    executionSource === "real" && !isRunning && currentStepIndex >= 0
+      ? currentStepIndex
       : null;
 
   const plan = useMemo(
@@ -241,34 +337,58 @@ export function ArchitectureRenderer({
     ]
   );
 
-  const effectiveDemoStepIndex = useMemo(() => {
-    if (executionSource !== "demo" || !isDemoSupported || activeDemoSteps.length === 0) {
-      return -1;
-    }
-    const total = activeDemoSteps.length;
-    if (demoStepIndex >= 0 && demoStepIndex < total) return demoStepIndex;
-    return 0;
-  }, [executionSource, isDemoSupported, activeDemoSteps.length, demoStepIndex]);
-
   const demoGraphPhase: GraphDemoPhase = useMemo(() => {
-    if (strategy !== "graph" || executionSource !== "demo" || effectiveDemoStepIndex < 0) {
+    if (strategy !== "graph" || executionSource !== "demo") {
       return "all";
     }
-    const step = activeDemoSteps[effectiveDemoStepIndex] as
-      | GraphDemoStep
-      | undefined;
-    return step?.graphPhase ?? "all";
-  }, [strategy, executionSource, effectiveDemoStepIndex, activeDemoSteps]);
+    return currentPlaybackEvent?.graphPhase ?? "all";
+  }, [strategy, executionSource, currentPlaybackEvent]);
 
-  const demoActiveNodeIds = useMemo(() => {
-    if (effectiveDemoStepIndex < 0) return [];
-    return activeDemoSteps[effectiveDemoStepIndex]?.activeNodeIds ?? [];
-  }, [activeDemoSteps, effectiveDemoStepIndex]);
+  const activeNodeIds = useMemo(
+    () =>
+      executionSource !== "static"
+        ? currentPlaybackEvent?.activeNodeIds ?? []
+        : [],
+    [executionSource, currentPlaybackEvent]
+  );
 
-  const demoActiveEdgeIds = useMemo(() => {
-    if (effectiveDemoStepIndex < 0) return [];
-    return activeDemoSteps[effectiveDemoStepIndex]?.activeEdgeIds ?? [];
-  }, [activeDemoSteps, effectiveDemoStepIndex]);
+  const activeEdgeIds = useMemo(
+    () =>
+      executionSource !== "static"
+        ? currentPlaybackEvent?.activeEdgeIds ?? []
+        : [],
+    [executionSource, currentPlaybackEvent]
+  );
+
+  const completedNodeIds = useMemo(
+    () =>
+      executionSource !== "static"
+        ? currentPlaybackEvent?.completedNodeIds ?? []
+        : [],
+    [executionSource, currentPlaybackEvent]
+  );
+
+  const completedEdgeIds = useMemo(
+    () =>
+      executionSource !== "static"
+        ? currentPlaybackEvent?.completedEdgeIds ?? []
+        : [],
+    [executionSource, currentPlaybackEvent]
+  );
+
+  const failedNodeIds = useMemo(
+    () =>
+      executionSource !== "static"
+        ? currentPlaybackEvent?.failedNodeIds ?? []
+        : [],
+    [executionSource, currentPlaybackEvent]
+  );
+
+  const isPlaybackPlaying =
+    effectivePlaybackStatus === "playing" && !isRunning && !prefersReducedMotion;
+
+  const demoActiveNodeIds = executionSource === "demo" ? activeNodeIds : [];
+  const demoActiveEdgeIds = executionSource === "demo" ? activeEdgeIds : [];
 
   const resolvedSelectedNodeId = useMemo(
     () =>
@@ -284,11 +404,6 @@ export function ArchitectureRenderer({
         ? resolveSelectedEdgeId(plan, selected.id)
         : null,
     [plan, selected]
-  );
-
-  const activeNodeIds = useMemo(
-    () => getActiveNodeIdsForStep(plan.nodes, trace, activeStepIndex),
-    [plan.nodes, trace, activeStepIndex]
   );
 
   const selectedNodeObj = useMemo(
@@ -324,37 +439,163 @@ export function ArchitectureRenderer({
       if (nextSource === "real" && !hasRealRun) return;
       if (nextSource === "demo" && !isDemoSupported) return;
       setExecutionSource(nextSource);
+      if (nextSource === "static") {
+        setPlayback({ status: "idle", stepIndex: -1, totalSteps: 0 });
+        return;
+      }
       if (nextSource === "demo") {
-        setIsDemoPlaying(!prefersReducedMotion);
+        const demoTimeline = buildPlaybackTimeline({
+          architecture: strategy,
+          rendererMode,
+          executionSource: "demo",
+          executionId,
+          query,
+          advancedConfig,
+          modularConfig,
+          graphConfig,
+          agenticConfig,
+        });
+        restartPlayback(demoTimeline.totalSteps, !prefersReducedMotion);
+        return;
+      }
+      if (trace.length > 0) {
+        completePlayback(trace.length);
       } else {
-        setIsDemoPlaying(false);
+        setPlayback({ status: "idle", stepIndex: -1, totalSteps: 0 });
       }
     },
-    [hasRealRun, isDemoSupported, setExecutionSource, prefersReducedMotion]
+    [
+      hasRealRun,
+      isDemoSupported,
+      setExecutionSource,
+      setPlayback,
+      strategy,
+      rendererMode,
+      executionId,
+      query,
+      advancedConfig,
+      modularConfig,
+      graphConfig,
+      agenticConfig,
+      restartPlayback,
+      prefersReducedMotion,
+      trace.length,
+      completePlayback,
+    ]
+  );
+
+  const handlePlayOrResume = useCallback(() => {
+    const total = playbackTimeline.totalSteps;
+    if (total <= 0 || isRunning || executionSource === "static") return;
+    if (prefersReducedMotion) {
+      stepPlayback(1, total, executionSource === "demo");
+      return;
+    }
+    if (
+      executionSource === "real" &&
+      (currentStepIndex >= total - 1 || effectivePlaybackStatus === "completed")
+    ) {
+      restartPlayback(total, true);
+      return;
+    }
+    if (effectivePlaybackStatus === "paused") {
+      resumePlayback(total);
+      return;
+    }
+    startPlayback(total);
+  }, [
+    playbackTimeline.totalSteps,
+    isRunning,
+    executionSource,
+    prefersReducedMotion,
+    currentStepIndex,
+    effectivePlaybackStatus,
+    stepPlayback,
+    restartPlayback,
+    resumePlayback,
+    startPlayback,
+  ]);
+
+  const handlePause = useCallback(() => {
+    pausePlayback();
+  }, [pausePlayback]);
+
+  const handleRestart = useCallback(() => {
+    const total = playbackTimeline.totalSteps;
+    if (total <= 0 || isRunning || executionSource === "static") return;
+    restartPlayback(total, !prefersReducedMotion);
+  }, [
+    playbackTimeline.totalSteps,
+    isRunning,
+    executionSource,
+    restartPlayback,
+    prefersReducedMotion,
+  ]);
+
+  const handlePrev = useCallback(() => {
+    const total = playbackTimeline.totalSteps;
+    if (total <= 0 || isRunning || executionSource === "static") return;
+    stepPlayback(-1, total, executionSource === "demo");
+  }, [playbackTimeline.totalSteps, isRunning, executionSource, stepPlayback]);
+
+  const handleNext = useCallback(() => {
+    const total = playbackTimeline.totalSteps;
+    if (total <= 0 || isRunning || executionSource === "static") return;
+    stepPlayback(1, total, executionSource === "demo");
+  }, [playbackTimeline.totalSteps, isRunning, executionSource, stepPlayback]);
+
+  const handleSeek = useCallback(
+    (stepIndex: number) => {
+      const total = playbackTimeline.totalSteps;
+      if (total <= 0 || isRunning || executionSource === "static") return;
+      seekPlayback(stepIndex, total);
+    },
+    [playbackTimeline.totalSteps, isRunning, executionSource, seekPlayback]
+  );
+
+  const handleChangeSpeed = useCallback(
+    (speed: PlaybackSpeed) => {
+      setPlaybackSpeed(speed);
+    },
+    [setPlaybackSpeed]
   );
 
   const handleStepDemo = useCallback(
     (delta: number) => {
-      if (executionSource !== "demo" || !isDemoSupported || activeDemoSteps.length === 0) {
+      if (
+        executionSource !== "demo" ||
+        !isDemoSupported ||
+        playbackTimeline.totalSteps <= 0 ||
+        isRunning
+      ) {
         return;
       }
-      const total = activeDemoSteps.length;
-      const current =
-        demoStepIndex >= 0 && demoStepIndex < total ? demoStepIndex : 0;
-      const next = (((current + delta) % total) + total) % total;
-      setDemoStepIndex(next);
+      stepPlayback(delta, playbackTimeline.totalSteps, true);
     },
-    [executionSource, isDemoSupported, activeDemoSteps.length, demoStepIndex, setDemoStepIndex]
+    [
+      executionSource,
+      isDemoSupported,
+      playbackTimeline.totalSteps,
+      isRunning,
+      stepPlayback,
+    ]
   );
 
   const handleToggleDemoPlay = useCallback(() => {
-    if (executionSource !== "demo" || !isDemoSupported) return;
-    if (prefersReducedMotion) {
-      setIsDemoPlaying(false);
-      return;
+    if (executionSource !== "demo" || !isDemoSupported || isRunning) return;
+    if (effectivePlaybackStatus === "playing") {
+      handlePause();
+    } else {
+      handlePlayOrResume();
     }
-    setIsDemoPlaying((prev) => !prev);
-  }, [executionSource, isDemoSupported, prefersReducedMotion]);
+  }, [
+    executionSource,
+    isDemoSupported,
+    isRunning,
+    effectivePlaybackStatus,
+    handlePause,
+    handlePlayOrResume,
+  ]);
 
   const handleSelectNode = useCallback(
     (nodeId: string) => {
@@ -366,15 +607,81 @@ export function ArchitectureRenderer({
 
   const handleSelectTimelineStep = useCallback(
     (stepIndex: number, nodeId: string) => {
-      if (executionSource === "demo") {
-        setIsDemoPlaying(false);
-        setDemoStepIndex(stepIndex);
-      } else if (executionSource === "real") {
-        setPlayback({ status: "paused", stepIndex });
+      const total = playbackTimeline.totalSteps;
+      if (total > 0 && !isRunning && executionSource !== "static") {
+        pausePlayback();
+        seekPlayback(stepIndex, total);
       }
-      handleSelectNode(nodeId);
+      if (nodeId) {
+        handleSelectNode(nodeId);
+      }
     },
-    [executionSource, setDemoStepIndex, setPlayback, handleSelectNode]
+    [
+      playbackTimeline.totalSteps,
+      isRunning,
+      executionSource,
+      pausePlayback,
+      seekPlayback,
+      handleSelectNode,
+    ]
+  );
+
+  const handleRegionKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+      if (e.key === " " || e.code === "Space") {
+        if (target.closest("button, a, summary, [role='button']")) return;
+        if (executionSource === "static" || playbackTimeline.totalSteps <= 0 || isRunning) {
+          return;
+        }
+        e.preventDefault();
+        if (effectivePlaybackStatus === "playing") {
+          handlePause();
+        } else {
+          handlePlayOrResume();
+        }
+      } else if (e.key === "ArrowLeft") {
+        if (executionSource === "static" || playbackTimeline.totalSteps <= 0 || isRunning) {
+          return;
+        }
+        e.preventDefault();
+        handlePrev();
+      } else if (e.key === "ArrowRight") {
+        if (executionSource === "static" || playbackTimeline.totalSteps <= 0 || isRunning) {
+          return;
+        }
+        e.preventDefault();
+        handleNext();
+      } else if (e.key === "Home") {
+        if (executionSource === "static" || playbackTimeline.totalSteps <= 0 || isRunning) {
+          return;
+        }
+        e.preventDefault();
+        handleRestart();
+      }
+    },
+    [
+      executionSource,
+      playbackTimeline.totalSteps,
+      isRunning,
+      effectivePlaybackStatus,
+      handlePause,
+      handlePlayOrResume,
+      handlePrev,
+      handleNext,
+      handleRestart,
+    ]
   );
 
   const handleSelectEdge = useCallback(
@@ -434,7 +741,12 @@ export function ArchitectureRenderer({
   );
 
   return (
-    <div className="space-y-3">
+    <div
+      role="region"
+      aria-label={`${strategy} architecture visualization and playback`}
+      onKeyDown={handleRegionKeyDown}
+      className="space-y-3"
+    >
       {/* Mandatory 2D <-> 3D View Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -470,6 +782,30 @@ export function ArchitectureRenderer({
         </div>
       </div>
 
+      {/* Shared Unified Playback Control Bar & Event Inspector across 2D and 3D */}
+      <PlaybackControlBar
+        timeline={playbackTimeline}
+        currentEvent={currentPlaybackEvent}
+        currentIndex={currentStepIndex}
+        effectiveStatus={effectivePlaybackStatus}
+        playbackSpeed={playback.speed}
+        executionSource={executionSource}
+        hasRealRun={hasRealRun}
+        isDemoSupported={isDemoSupported}
+        isRunning={isRunning}
+        prefersReducedMotion={prefersReducedMotion}
+        nodeLabelById={nodeLabelById}
+        onSelectSource={handleSetExecutionSource}
+        onPlayOrResume={handlePlayOrResume}
+        onPause={handlePause}
+        onRestart={handleRestart}
+        onPrev={handlePrev}
+        onNext={handleNext}
+        onSeek={handleSeek}
+        onChangeSpeed={handleChangeSpeed}
+        onSelectNode={handleSelectNode}
+      />
+
       {webglError && rendererMode === "2d" && (
         <div
           role="status"
@@ -500,6 +836,13 @@ export function ArchitectureRenderer({
             selectedNodeId={resolvedSelectedNodeId}
             selectedEdgeId={selectedEdgeId}
             hoveredNodeId={hoveredNodeId}
+            activeNodeIds={activeNodeIds}
+            activeEdgeIds={activeEdgeIds}
+            completedNodeIds={completedNodeIds}
+            failedNodeIds={failedNodeIds}
+            executionSource={executionSource}
+            isPlaybackPlaying={isPlaybackPlaying}
+            playbackSpeed={playback.speed}
             onSelectNode={handleSelectNode}
             onSelectEdge={handleSelectEdge}
             onHoverNode={handleHoverNode}
@@ -576,15 +919,24 @@ export function ArchitectureRenderer({
             selectedEdgeId={selectedEdgeId}
             hoveredNodeId={hoveredNodeId}
             activeNodeIds={activeNodeIds}
+            activeEdgeIds={activeEdgeIds}
+            completedNodeIds={completedNodeIds}
+            completedEdgeIds={completedEdgeIds}
+            failedNodeIds={failedNodeIds}
             isRunning={isRunning}
             executionError={executionError}
             playback={playback}
+            playbackTimeline={playbackTimeline}
+            currentPlaybackEvent={currentPlaybackEvent}
+            effectivePlaybackStatus={effectivePlaybackStatus}
+            isPlaybackPlaying={isPlaybackPlaying}
+            playbackSpeed={playback.speed}
             metrics={metrics}
             savedCameraPreset={savedCameraPreset}
             executionSource={executionSource}
             hasRealRun={hasRealRun}
-            demoStepIndex={effectiveDemoStepIndex}
-            isDemoPlaying={isDemoPlaying}
+            demoStepIndex={currentStepIndex}
+            isDemoPlaying={executionSource === "demo" && isPlaybackPlaying}
             demoActiveNodeIds={demoActiveNodeIds}
             demoActiveEdgeIds={demoActiveEdgeIds}
             graphPayload={resolvedGraphPayload}
@@ -596,6 +948,7 @@ export function ArchitectureRenderer({
             query={query}
             effectiveQueries={effectiveQueries}
             onSelectTimelineStep={handleSelectTimelineStep}
+            onSeekPlayback={handleSeek}
             onSetExecutionSource={handleSetExecutionSource}
             onStepDemo={handleStepDemo}
             onToggleDemoPlay={handleToggleDemoPlay}

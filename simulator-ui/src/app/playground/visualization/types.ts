@@ -50,7 +50,18 @@ export type NodeCategory =
 
 export type EdgeKind = "primary" | "retry" | "branch";
 
-export type PlaybackStatus = "idle" | "playing" | "paused" | "completed";
+export type PlaybackStatus =
+  | "idle"
+  | "ready"
+  | "playing"
+  | "paused"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type PlaybackSpeed = 0.5 | 1 | 2 | 4;
+
+export type PlaybackOutcome = "completed" | "failed" | "cancelled";
 
 export type Vec3 = [number, number, number];
 
@@ -288,6 +299,7 @@ export interface VisualizationState {
   selected: SelectedComponent | null;
   hoveredNodeId: string | null;
   playback: PlaybackState;
+  executionOutcome?: PlaybackOutcome | null;
   metrics: ExecutionMetricsSnapshot | null;
   graphPayload: GraphPayload | null;
   graphSelection: GraphSelection | null;
