@@ -133,7 +133,7 @@ export const NAIVE_RAG_3D_NODES: ArchitectureNode[] = [
     configSummary: {
       Engine: "Qdrant (cosine similarity)",
       "Default Collection": "peps_v1_bge_small_docling_480",
-      "Playground Mode": ":memory: or read-only localhost:6333",
+      "Playground Mode": ":memory: or read-only external Qdrant",
       "Vector Dim": "384d",
     },
     position2d: { x: 225, y: 42, w: 155, h: 56 },

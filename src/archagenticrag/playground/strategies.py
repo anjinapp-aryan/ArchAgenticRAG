@@ -41,10 +41,10 @@ from archagenticrag.playground.corpus import (
     DEFAULT_DEMO_DOC_IDS,
     SUPPORTED_EMBEDDING_MODELS,
     SUPPORTED_RERANKER_MODELS,
-    _DEFAULT_COLLECTION,
     build_rag_settings,
     get_cached_reranker,
     get_or_build_memory_store,
+    get_qdrant_collection,
     load_corpus_documents,
     open_qdrant_readonly,
     score_retrieval_if_available,
@@ -395,7 +395,7 @@ def _open_store_for_request(
 ):
     """Open read-only server Qdrant when requested, otherwise cached in-memory Qdrant."""
     if req.corpus_mode == "qdrant" and client is None:
-        collection = req.qdrant_collection or _DEFAULT_COLLECTION
+        collection = req.qdrant_collection or get_qdrant_collection()
         return open_qdrant_readonly(
             collection=collection,
             embedding_model=embedding_model,
@@ -558,12 +558,13 @@ def run_strategy(
     # Load corpus (custom text, demo PEPs, all PEPs, or read-only Qdrant)
     t_load = time.perf_counter()
     if req.corpus_mode == "qdrant":
-        documents, corpus_label, corpus_key = [], f"Qdrant ({req.qdrant_collection or _DEFAULT_COLLECTION})", "qdrant"
+        active_collection = req.qdrant_collection or get_qdrant_collection()
+        documents, corpus_label, corpus_key = [], f"Qdrant ({active_collection})", "qdrant"
         trace.append(
             TraceEvent(
                 step="corpus",
                 node="corpus_loader",
-                detail=f"Using existing Qdrant collection '{req.qdrant_collection or _DEFAULT_COLLECTION}' (read-only).",
+                detail=f"Using existing Qdrant collection '{active_collection}' (read-only).",
                 latency_ms=round((time.perf_counter() - t_load) * 1000, 2),
             )
         )

@@ -1,20 +1,13 @@
-import { NextResponse } from "next/server";
-import { getSimulatorApiUrl } from "@/lib/llm";
+import { proxyBackendResponse } from "@/lib/bff-security";
 
-export async function GET() {
-  try {
-    const upstream = await fetch(getSimulatorApiUrl("/api/pipelines"), {
-      cache: "no-store",
-    });
-    const text = await upstream.text();
-    return new NextResponse(text, {
-      status: upstream.status,
-      headers: { "Content-Type": "application/json" },
-    });
-  } catch (error) {
-    return NextResponse.json(
-      { detail: `Simulator API unreachable: ${String(error)}` },
-      { status: 502 }
-    );
-  }
+export const dynamic = "force-dynamic";
+export const maxDuration = 90;
+
+export async function GET(req: Request) {
+  return proxyBackendResponse(
+    "/api/pipelines",
+    { method: "GET", reqSignal: req.signal },
+    65_000,
+    "Simulator API"
+  );
 }

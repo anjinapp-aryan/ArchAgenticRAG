@@ -1,0 +1,40 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+ENV PLAYGROUND_ENV=production \
+    PLAYGROUND_CACHE_DIR=/tmp/playground-cache \
+    PLAYGROUND_MAX_CACHE_ENTRIES=2 \
+    FASTEMBED_CACHE_PATH=/tmp/fastembed-cache \
+    HF_HOME=/tmp/hf-cache \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8000
+
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
+
+# Editable install keeps src/ as the package root so playground modules resolve
+# data/corpus/peps, eval/datasets/peps-v1, and eval/pricing.yaml under /app.
+RUN pip install --no-cache-dir \
+        -e ".[playground]" \
+        "langchain-community>=0.3.31,<0.4" \
+        "ir-measures==0.4.3" \
+        "pytrec-eval-terrier==0.5.11"
+
+COPY data/corpus/peps/ ./data/corpus/peps/
+COPY eval/datasets/peps-v1/golden.json ./eval/datasets/peps-v1/golden.json
+COPY eval/datasets/peps-v1/qrels/ ./eval/datasets/peps-v1/qrels/
+COPY eval/pricing.yaml ./eval/pricing.yaml
+
+RUN useradd --create-home --shell /bin/sh appuser \
+    && mkdir -p /tmp/playground-cache /tmp/fastembed-cache /tmp/hf-cache /app/.cache/rag_playground/graphs \
+    && chown -R appuser:appuser /tmp/playground-cache /tmp/fastembed-cache /tmp/hf-cache /app/.cache
+
+USER appuser
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health', timeout=4)"
+
+CMD ["sh", "-c", "uvicorn archagenticrag.playground.server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

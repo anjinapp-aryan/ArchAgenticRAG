@@ -1,33 +1,31 @@
-import { NextResponse } from "next/server";
-import { getSimulatorApiUrl } from "@/lib/llm";
 import {
-  upstreamErrorDetail,
-  upstreamErrorStatus,
-} from "@/app/playground/helpers";
+  PLAYGROUND_MAX_BODY_BYTES,
+  checkBffRateLimit,
+  proxyBackendResponse,
+  readBoundedJsonBody,
+  validateOriginIfPresent,
+} from "@/lib/bff-security";
+
+export const maxDuration = 300;
 
 export async function POST(req: Request) {
-  let payload: unknown;
-  try {
-    payload = await req.json();
-  } catch {
-    return NextResponse.json({ detail: "Invalid JSON request body." }, { status: 400 });
-  }
-  try {
-    const upstream = await fetch(getSimulatorApiUrl("/api/playground/graph/index"), {
+  const originError = validateOriginIfPresent(req);
+  if (originError) return originError;
+
+  const rateLimitError = checkBffRateLimit(req, "playground-graph-index", 6);
+  if (rateLimitError) return rateLimitError;
+
+  const bodyResult = await readBoundedJsonBody(req, PLAYGROUND_MAX_BODY_BYTES);
+  if (!bodyResult.ok) return bodyResult.response;
+
+  return proxyBackendResponse(
+    "/api/playground/graph/index",
+    {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(190_000),
-    });
-    const text = await upstream.text();
-    return new NextResponse(text, {
-      status: upstream.status,
-      headers: { "Content-Type": upstream.headers.get("content-type") || "application/json" },
-    });
-  } catch (err) {
-    return NextResponse.json(
-      { detail: upstreamErrorDetail(err, "Playground API") },
-      { status: upstreamErrorStatus(err) }
-    );
-  }
+      body: JSON.stringify(bodyResult.data),
+      reqSignal: req.signal,
+    },
+    190_000,
+    "Playground API"
+  );
 }

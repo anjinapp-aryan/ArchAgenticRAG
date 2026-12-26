@@ -286,10 +286,10 @@ export function PlaygroundWorkspace() {
           else setQuery(data.demo_questions[0].question);
         }
       })
-      .catch((err) => {
+      .catch(() => {
         if (!active) return;
         setMetaError(
-          `Playground API not reachable at port 8000. Start it with: .venv/Scripts/uvicorn archagenticrag.playground.server:app --port 8000 (${String(err)})`
+          "Playground backend is unavailable or waking up (hosted free-tier cold starts can take up to 60s). Static and Demo visualization modes remain available."
         );
       });
     return () => {
