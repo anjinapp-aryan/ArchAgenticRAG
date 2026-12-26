@@ -1,33 +1,47 @@
 import { NextResponse } from "next/server";
-import { getSimulatorApiUrl } from "@/lib/llm";
 import {
-  upstreamErrorDetail,
-  upstreamErrorStatus,
-} from "@/app/playground/helpers";
+  PLAYGROUND_MAX_BODY_BYTES,
+  checkBffRateLimit,
+  proxyBackendResponse,
+  readBoundedJsonBody,
+  validateOriginIfPresent,
+} from "@/lib/bff-security";
+
+export const maxDuration = 300;
 
 export async function POST(req: Request) {
-  let payload: unknown;
-  try {
-    payload = await req.json();
-  } catch {
-    return NextResponse.json({ detail: "Invalid JSON request body." }, { status: 400 });
-  }
-  try {
-    const upstream = await fetch(getSimulatorApiUrl("/api/playground/compare"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(300_000),
-    });
-    const text = await upstream.text();
-    return new NextResponse(text, {
-      status: upstream.status,
-      headers: { "Content-Type": upstream.headers.get("content-type") || "application/json" },
-    });
-  } catch (err) {
+  const originError = validateOriginIfPresent(req);
+  if (originError) return originError;
+
+  const rateLimitError = checkBffRateLimit(req, "playground-compare", 6);
+  if (rateLimitError) return rateLimitError;
+
+  const bodyResult = await readBoundedJsonBody(req, PLAYGROUND_MAX_BODY_BYTES);
+  if (!bodyResult.ok) return bodyResult.response;
+
+  const payload = bodyResult.data;
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    Array.isArray(payload) ||
+    !Array.isArray((payload as Record<string, unknown>).strategies) ||
+    (payload as { strategies: unknown[] }).strategies.length === 0 ||
+    (payload as { strategies: unknown[] }).strategies.length > 5
+  ) {
     return NextResponse.json(
-      { detail: upstreamErrorDetail(err, "Playground API") },
-      { status: upstreamErrorStatus(err) }
+      { detail: "strategies must be a non-empty array with at most 5 items." },
+      { status: 400 }
     );
   }
+
+  return proxyBackendResponse(
+    "/api/playground/compare",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      reqSignal: req.signal,
+    },
+    285_000,
+    "Playground API"
+  );
 }

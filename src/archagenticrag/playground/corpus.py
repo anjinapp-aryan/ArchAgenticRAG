@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 import hashlib
+import logging
 import os
 import re
 import threading
@@ -21,6 +22,7 @@ from langchain_core.embeddings import Embeddings
 from archagenticrag.evaluation.dataset import load_dataset
 from archagenticrag.evaluation.ranking import evaluate as ir_evaluate
 from archagenticrag.evaluation.relevance import load_qrels
+from archagenticrag.playground.providers import redact_secrets
 from archagenticrag.playground.schemas import CorpusDocInfo, DemoQuestion, RetrievalMetrics
 from archagenticrag.rag.ingestion import PepChunker, load_corpus_manifest, parse_pep
 from archagenticrag.rag.settings import (
@@ -40,12 +42,51 @@ from archagenticrag.rag.vector_store import (
     open_store,
 )
 
+_LOGGER = logging.getLogger(__name__)
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _CORPUS_DIR = _REPO_ROOT / "data" / "corpus" / "peps"
 _GOLDEN_PATH = _REPO_ROOT / "eval" / "datasets" / "peps-v1" / "golden.json"
 _QRELS_DIR = _REPO_ROOT / "eval" / "datasets" / "peps-v1" / "qrels"
-_DEFAULT_QDRANT_URL = os.environ.get("QDRANT_URL", "http://localhost:6333")
-_DEFAULT_COLLECTION = "peps_v1_bge_small_docling_480"
+
+
+def get_qdrant_url() -> str:
+    """Return configured Qdrant URL at call time, defaulting to local Qdrant."""
+    return os.environ.get("QDRANT_URL", "").strip() or "http://localhost:6333"
+
+
+def get_qdrant_collection() -> str:
+    """Return configured default Qdrant collection at call time."""
+    return os.environ.get("QDRANT_COLLECTION", "").strip() or "peps_v1_bge_small_docling_480"
+
+
+def get_qdrant_api_key() -> str | None:
+    """Return optional Qdrant Cloud API key when configured and non-empty."""
+    return os.environ.get("QDRANT_API_KEY", "").strip() or None
+
+
+def get_max_cache_entries() -> int:
+    """Return bounded cache size (default 8 in dev, 2 in production/Render 512 MB)."""
+    raw = os.environ.get("PLAYGROUND_MAX_CACHE_ENTRIES", "").strip()
+    if raw:
+        try:
+            parsed = int(raw)
+            if parsed >= 1:
+                return parsed
+        except ValueError:
+            pass
+    env_name = (
+        os.environ.get("PLAYGROUND_ENV")
+        or os.environ.get("APP_ENV")
+        or os.environ.get("ENVIRONMENT")
+        or ""
+    ).strip().lower()
+    is_prod = env_name in {"production", "prod"}
+    is_render = os.environ.get("RENDER", "").strip().lower() in {"1", "true", "yes"}
+    return 2 if (is_prod or is_render) else 8
+
+
+_DEFAULT_QDRANT_URL = get_qdrant_url()
+_DEFAULT_COLLECTION = get_qdrant_collection()
 
 # Small cost-conscious default subset (5 core PEPs covering typing, style, pyproject, zen)
 DEFAULT_DEMO_DOC_IDS = ["pep-0020", "pep-0484", "pep-0518", "pep-0563", "pep-0604"]
@@ -81,12 +122,17 @@ SUPPORTED_RERANKER_MODELS: list[dict[str, Any]] = [
 ]
 
 _CACHE_LOCK = threading.Lock()
-_MAX_CACHE_ENTRIES = 8
+_MAX_CACHE_ENTRIES = get_max_cache_entries()
 _CHUNK_CACHE: OrderedDict[tuple[Any, ...], tuple[list[Document], str]] = OrderedDict()
-_EMBEDDER_CACHE: dict[str, Embeddings] = {}
+_EMBEDDER_CACHE: OrderedDict[str, Embeddings] = OrderedDict()
 _SPARSE_CACHE: dict[str, Any] = {}
-_ENCODER_CACHE: dict[str, Any] = {}
+_ENCODER_CACHE: OrderedDict[str, Any] = OrderedDict()
 _INDEX_CACHE: OrderedDict[tuple[Any, ...], tuple[Any, Any, int, dict[str, Any]]] = OrderedDict()  # (client, store, dim, meta)
+
+
+def _max_model_cache_entries() -> int:
+    """Keep at most 1 heavy ONNX model cached per slot in constrained prod/Render runtimes."""
+    return 1 if get_max_cache_entries() <= 2 else 2
 
 
 def list_corpus_docs() -> list[CorpusDocInfo]:
@@ -140,10 +186,16 @@ def load_demo_questions(limit: int = 12) -> list[DemoQuestion]:
 
 def get_cached_embeddings(model_name: str) -> Embeddings:
     with _CACHE_LOCK:
-        if model_name not in _EMBEDDER_CACHE:
-            _EMBEDDER_CACHE[model_name] = make_embeddings(
-                EmbeddingSettings(provider="local", model=model_name)
-            )
+        if model_name in _EMBEDDER_CACHE:
+            _EMBEDDER_CACHE.move_to_end(model_name)
+            return _EMBEDDER_CACHE[model_name]
+        _EMBEDDER_CACHE[model_name] = make_embeddings(
+            EmbeddingSettings(provider="local", model=model_name)
+        )
+        _EMBEDDER_CACHE.move_to_end(model_name)
+        limit = _max_model_cache_entries()
+        while len(_EMBEDDER_CACHE) > limit:
+            _EMBEDDER_CACHE.popitem(last=False)
         return _EMBEDDER_CACHE[model_name]
 
 
@@ -158,10 +210,16 @@ def get_cached_sparse(model_name: str = "Qdrant/bm25") -> Any:
 
 def get_cached_reranker(model_name: str) -> Any:
     with _CACHE_LOCK:
-        if model_name not in _ENCODER_CACHE:
-            from archagenticrag.rag.rerank import make_encoder
+        if model_name in _ENCODER_CACHE:
+            _ENCODER_CACHE.move_to_end(model_name)
+            return _ENCODER_CACHE[model_name]
+        from archagenticrag.rag.rerank import make_encoder
 
-            _ENCODER_CACHE[model_name] = make_encoder(model_name)
+        _ENCODER_CACHE[model_name] = make_encoder(model_name)
+        _ENCODER_CACHE.move_to_end(model_name)
+        limit = _max_model_cache_entries()
+        while len(_ENCODER_CACHE) > limit:
+            _ENCODER_CACHE.popitem(last=False)
         return _ENCODER_CACHE[model_name]
 
 
@@ -251,7 +309,8 @@ def load_corpus_documents(
     with _CACHE_LOCK:
         _CHUNK_CACHE[cache_tuple] = (documents, key)
         _CHUNK_CACHE.move_to_end(cache_tuple)
-        while len(_CHUNK_CACHE) > _MAX_CACHE_ENTRIES:
+        max_entries = get_max_cache_entries()
+        while len(_CHUNK_CACHE) > max_entries:
             _CHUNK_CACHE.popitem(last=False)
     return documents, label, key
 
@@ -272,15 +331,16 @@ def build_rag_settings(
     dense_weight: float | None = None,
     reranker_model: str | None = None,
     neighbor_window: int | None = None,
-    qdrant_url: str = _DEFAULT_QDRANT_URL,
+    qdrant_url: str | None = None,
 ) -> RAGSettings:
     """Construct validated ``RAGSettings`` for playground retrieval."""
+    resolved_qdrant_url = qdrant_url or get_qdrant_url()
     retrieval_kwargs: dict[str, Any] = {
         "mode": mode,
         "top_k": top_k,
         "search_type": search_type,
         "embedding_dimension": embedding_dimension_val,
-        "qdrant": QdrantSettings(url=qdrant_url, collection=collection),
+        "qdrant": QdrantSettings(url=resolved_qdrant_url, collection=collection),
     }
     if mode == "hybrid":
         retrieval_kwargs["sparse"] = SparseSettings(provider="local", model="Qdrant/bm25", modifier="idf")
@@ -391,23 +451,49 @@ def get_or_build_memory_store(
     with _CACHE_LOCK:
         _INDEX_CACHE[cache_key] = (mem_client, store, dim, meta)
         _INDEX_CACHE.move_to_end(cache_key)
-        while len(_INDEX_CACHE) > _MAX_CACHE_ENTRIES:
+        max_entries = get_max_cache_entries()
+        while len(_INDEX_CACHE) > max_entries:
             # Drop cache reference without closing synchronously so concurrent readers finish safely.
             _INDEX_CACHE.popitem(last=False)
     return mem_client, store, dim, meta
 
 
+def _sanitize_qdrant_error(exc: BaseException) -> str:
+    """Return a credential-free Qdrant error summary."""
+    raw = str(exc or "")
+    api_key = get_qdrant_api_key()
+    if api_key and api_key in raw:
+        raw = raw.replace(api_key, "[REDACTED]")
+    qdrant_url = get_qdrant_url()
+    if qdrant_url and qdrant_url in raw:
+        raw = raw.replace(qdrant_url, "[QDRANT_HOST]")
+    raw = re.sub(r"(https?://)[^@\s/]+@", r"\1[REDACTED]@", raw)
+    lower = raw.lower()
+    if "429" in lower or "rate limit" in lower or "too many requests" in lower:
+        return "Qdrant server rate limit reached; please retry shortly."
+    if "401" in lower or "403" in lower or "unauthorized" in lower or "forbidden" in lower:
+        return "Qdrant authentication failed; check QDRANT_API_KEY configuration."
+    if "timed out" in lower or "timeout" in lower or "connect" in lower or "refused" in lower:
+        return "Unable to reach configured Qdrant server."
+    return redact_secrets(raw, max_len=240) or "Qdrant request failed."
+
+
 def probe_qdrant_server() -> tuple[bool, list[str]]:
-    """Read-only check whether the local Qdrant server is reachable and list collections."""
+    """Read-only check whether the configured Qdrant server is reachable and list collections."""
     client = None
     try:
         from qdrant_client import QdrantClient
 
-        client = QdrantClient(url=_DEFAULT_QDRANT_URL, timeout=1.5)
+        client_kwargs: dict[str, Any] = {"url": get_qdrant_url(), "timeout": 1.5}
+        api_key = get_qdrant_api_key()
+        if api_key:
+            client_kwargs["api_key"] = api_key
+        client = QdrantClient(**client_kwargs)
         cols = client.get_collections()
         names = sorted(c.name for c in cols.collections)
         return True, names
-    except Exception:
+    except Exception as exc:
+        _LOGGER.warning("Qdrant readiness probe failed: %s", _sanitize_qdrant_error(exc))
         return False, []
     finally:
         if client is not None:
@@ -430,22 +516,40 @@ def open_qdrant_readonly(
     """Open an existing Qdrant server collection read-only using ``open_store``."""
     from qdrant_client import QdrantClient
 
-    client = QdrantClient(url=_DEFAULT_QDRANT_URL, timeout=5.0)
-    emb = get_cached_embeddings(embedding_model)
-    dim = embedding_dimension(emb)
-    sparse = get_cached_sparse() if mode == "hybrid" else None
-    settings = build_rag_settings(
-        collection=collection,
-        embedding_model=embedding_model,
-        embedding_dimension_val=dim,
-        chunk_max_tokens=chunk_max_tokens,
-        provider=provider,
-        model=model,
-        top_k=top_k,
-        mode=mode,
-    )
-    store, meta = open_store(client, settings, emb, sparse)
-    return client, store, dim, meta
+    url = get_qdrant_url()
+    api_key = get_qdrant_api_key()
+    client_kwargs: dict[str, Any] = {"url": url, "timeout": 5.0}
+    if api_key:
+        client_kwargs["api_key"] = api_key
+
+    client = None
+    try:
+        client = QdrantClient(**client_kwargs)
+        emb = get_cached_embeddings(embedding_model)
+        dim = embedding_dimension(emb)
+        sparse = get_cached_sparse() if mode == "hybrid" else None
+        settings = build_rag_settings(
+            collection=collection,
+            embedding_model=embedding_model,
+            embedding_dimension_val=dim,
+            chunk_max_tokens=chunk_max_tokens,
+            provider=provider,
+            model=model,
+            top_k=top_k,
+            mode=mode,
+            qdrant_url=url,
+        )
+        store, meta = open_store(client, settings, emb, sparse)
+        return client, store, dim, meta
+    except Exception as exc:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+        msg = _sanitize_qdrant_error(exc)
+        _LOGGER.warning("Qdrant read-only open failed for collection %r: %s", collection, msg)
+        raise RuntimeError(msg) from exc
 
 
 def _normalize_q(text: str) -> str:
@@ -493,7 +597,7 @@ def score_retrieval_if_available(
         )
     expected_qrels_stem = f"peps_v1_bge_small_docling_{chunk_max_tokens}{'_hybrid_bm25' if retrieval_mode == 'hybrid' else ''}"
     if corpus_mode == "qdrant":
-        active_col = qdrant_collection or _DEFAULT_COLLECTION
+        active_col = qdrant_collection or get_qdrant_collection()
         if active_col != expected_qrels_stem:
             return RetrievalMetrics(
                 available=False,

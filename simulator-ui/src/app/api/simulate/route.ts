@@ -1,23 +1,31 @@
-import { NextResponse } from "next/server";
-import { getSimulatorApiUrl } from "@/lib/llm";
+import {
+  CHAT_SIMULATE_MAX_BODY_BYTES,
+  checkBffRateLimit,
+  proxyBackendResponse,
+  readBoundedJsonBody,
+  validateOriginIfPresent,
+} from "@/lib/bff-security";
+
+export const maxDuration = 90;
 
 export async function POST(req: Request) {
-  try {
-    const payload = await req.json();
-    const upstream = await fetch(getSimulatorApiUrl("/api/simulate"), {
+  const originError = validateOriginIfPresent(req);
+  if (originError) return originError;
+
+  const rateLimitError = checkBffRateLimit(req, "simulate", 20);
+  if (rateLimitError) return rateLimitError;
+
+  const bodyResult = await readBoundedJsonBody(req, CHAT_SIMULATE_MAX_BODY_BYTES);
+  if (!bodyResult.ok) return bodyResult.response;
+
+  return proxyBackendResponse(
+    "/api/simulate",
+    {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const text = await upstream.text();
-    return new NextResponse(text, {
-      status: upstream.status,
-      headers: { "Content-Type": "application/json" },
-    });
-  } catch (error) {
-    return NextResponse.json(
-      { detail: `Simulator API unreachable: ${String(error)}` },
-      { status: 502 }
-    );
-  }
+      body: JSON.stringify(bodyResult.data),
+      reqSignal: req.signal,
+    },
+    65_000,
+    "Simulator API"
+  );
 }

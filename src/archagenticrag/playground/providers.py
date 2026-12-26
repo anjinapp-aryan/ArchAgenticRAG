@@ -49,7 +49,12 @@ _MODEL_ENV: dict[str, tuple[str, list[str], bool]] = {
 }
 
 
-_SECRET_PATTERNS = (
+_PREFIX_SECRET_PATTERNS = (
+    re.compile(r"(Bearer\s+)[A-Za-z0-9._+/=-]+", re.IGNORECASE),
+    re.compile(r"([?&](?:api[_-]?key|key|token)=)[^&\s'\"]+", re.IGNORECASE),
+)
+
+_FULL_SECRET_PATTERNS = (
     re.compile(r"\b(gsk_[A-Za-z0-9_-]{8,})"),
     re.compile(r"\b(AIza[0-9A-Za-z_-]{12,})"),
     re.compile(r"\b(sk-or-v1-[A-Za-z0-9_-]{12,})"),
@@ -58,9 +63,10 @@ _SECRET_PATTERNS = (
     re.compile(r"\b(nvapi-[A-Za-z0-9_-]{12,})"),
     re.compile(r"\b(xai-[A-Za-z0-9_-]{12,})"),
     re.compile(r"\b(csk-[A-Za-z0-9_-]{12,})"),
-    re.compile(r"(Bearer\s+)[A-Za-z0-9._-]+", re.IGNORECASE),
-    re.compile(r"([?&](?:api[_-]?key|key|token)=)[^&\s'\"]+", re.IGNORECASE),
 )
+
+# Retained for callers inspecting the combined pattern tuple.
+_SECRET_PATTERNS = _FULL_SECRET_PATTERNS + _PREFIX_SECRET_PATTERNS
 
 _SECRET_ENV_RE = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD)$", re.IGNORECASE)
 
@@ -68,11 +74,10 @@ _SECRET_ENV_RE = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD)$", re.IGNORECASE)
 def redact_secrets(text: Any, max_len: int = 320) -> str:
     """Scrub likely API tokens/keys and configured secret env values from error strings."""
     s = str(text or "")
-    for pat in _SECRET_PATTERNS:
-        if pat.groups >= 1 and ("Bearer" in pat.pattern or "api" in pat.pattern):
-            s = pat.sub(r"\1[REDACTED]", s)
-        else:
-            s = pat.sub("[REDACTED]", s)
+    for pat in _FULL_SECRET_PATTERNS:
+        s = pat.sub("[REDACTED]", s)
+    for pat in _PREFIX_SECRET_PATTERNS:
+        s = pat.sub(r"\1[REDACTED]", s)
     for env_name, env_val in os.environ.items():
         if _SECRET_ENV_RE.search(env_name) and env_val and len(env_val) >= 8 and env_val in s:
             s = s.replace(env_val, "[REDACTED]")

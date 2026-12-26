@@ -1,25 +1,34 @@
 import { NextResponse } from "next/server";
-import { getSimulatorApiUrl } from "@/lib/llm";
+import {
+  CHAT_SIMULATE_MAX_BODY_BYTES,
+  backendTimeoutResponse,
+  backendUnreachableResponse,
+  checkBffRateLimit,
+  fetchBackend,
+  readBoundedJsonBody,
+  validateOriginIfPresent,
+} from "@/lib/bff-security";
 import {
   buildDirectChatUpstreamPayload,
   buildUseChatUpstreamPayload,
   extractChatQuery,
   formatVercelDataStreamText,
-  upstreamErrorDetail,
-  upstreamErrorStatus,
+  isTimeoutError,
 } from "@/app/playground/helpers";
 
-export async function POST(req: Request) {
-  let payload: unknown;
-  try {
-    payload = await req.json();
-  } catch {
-    return NextResponse.json(
-      { detail: "Invalid JSON request body." },
-      { status: 400 }
-    );
-  }
+export const maxDuration = 90;
 
+export async function POST(req: Request) {
+  const originError = validateOriginIfPresent(req);
+  if (originError) return originError;
+
+  const rateLimitError = checkBffRateLimit(req, "chat", 20);
+  if (rateLimitError) return rateLimitError;
+
+  const bodyResult = await readBoundedJsonBody(req, CHAT_SIMULATE_MAX_BODY_BYTES);
+  if (!bodyResult.ok) return bodyResult.response;
+
+  const payload = bodyResult.data;
   const extracted = extractChatQuery(payload);
   if (!extracted.ok) {
     return NextResponse.json({ detail: extracted.error }, { status: 400 });
@@ -35,51 +44,61 @@ export async function POST(req: Request) {
         extracted.query
       );
 
-  try {
-    const upstream = await fetch(getSimulatorApiUrl("/api/simulate"), {
+  const result = await fetchBackend(
+    "/api/simulate",
+    {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(upstreamBody),
-      signal: AbortSignal.timeout(45_000),
-    });
-
-    const text = await upstream.text();
-    const contentType =
-      upstream.headers.get("content-type") || "application/json";
-
-    if (extracted.isUseChat && upstream.ok) {
-      let answer: string | null = null;
-      try {
-        const data = JSON.parse(text) as Record<string, unknown>;
-        if (typeof data.answer === "string") {
-          answer = data.answer;
-        }
-      } catch {
-        answer = null;
-      }
-      if (answer === null) {
-        return NextResponse.json(
-          { detail: "Simulator API returned an unexpected response format." },
-          { status: 502 }
-        );
-      }
-      return new NextResponse(formatVercelDataStreamText(answer), {
-        status: upstream.status,
-        headers: {
-          "Content-Type": "text/plain; charset=utf-8",
-          "X-Vercel-AI-Data-Stream": "v1",
-        },
-      });
-    }
-
-    return new NextResponse(text, {
-      status: upstream.status,
-      headers: { "Content-Type": contentType },
-    });
-  } catch (err) {
-    return NextResponse.json(
-      { detail: upstreamErrorDetail(err, "Simulator API") },
-      { status: upstreamErrorStatus(err) }
-    );
+      reqSignal: req.signal,
+    },
+    65_000,
+    "Simulator API"
+  );
+  if (!result.ok) {
+    return result.response;
   }
+
+  const upstream = result.response;
+  let text: string;
+  try {
+    text = await upstream.text();
+  } catch (err) {
+    if (req.signal.aborted || isTimeoutError(err)) {
+      return backendTimeoutResponse("Simulator API");
+    }
+    return backendUnreachableResponse("Simulator API");
+  }
+
+  const contentType =
+    upstream.headers.get("content-type") || "application/json";
+
+  if (extracted.isUseChat && upstream.ok) {
+    let answer: string | null = null;
+    try {
+      const data = JSON.parse(text) as Record<string, unknown>;
+      if (typeof data.answer === "string") {
+        answer = data.answer;
+      }
+    } catch {
+      answer = null;
+    }
+    if (answer === null) {
+      return NextResponse.json(
+        { detail: "Simulator API returned an unexpected response format." },
+        { status: 502 }
+      );
+    }
+    return new NextResponse(formatVercelDataStreamText(answer), {
+      status: upstream.status,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Vercel-AI-Data-Stream": "v1",
+      },
+    });
+  }
+
+  return new NextResponse(text, {
+    status: upstream.status,
+    headers: { "Content-Type": contentType },
+  });
 }

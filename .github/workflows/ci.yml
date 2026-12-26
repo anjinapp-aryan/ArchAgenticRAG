@@ -222,3 +222,70 @@ jobs:
 
       - name: Run integration tests
         run: .venv/bin/python -m pytest -m integration -q -rs
+
+  frontend-simulator-ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: simulator-ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: simulator-ui/package-lock.json
+
+      - name: Install simulator-ui dependencies
+        run: npm ci
+
+      - name: Lint simulator-ui
+        run: npm run lint
+
+      - name: Typecheck simulator-ui
+        run: ./node_modules/.bin/tsc --noEmit
+
+      - name: Run simulator-ui unit tests
+        run: node --test tests/*.test.mjs
+
+      - name: Build simulator-ui
+        run: npm run build
+
+  docker-playground-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build playground Docker image
+        run: docker build -f Dockerfile.playground -t archagenticrag-playground:ci .
+
+      - name: Smoke-test playground container image
+        run: |
+          docker run --rm -i -e PLAYGROUND_API_TOKEN=ci-smoke-test-token-123456 archagenticrag-playground:ci python - <<'PY'
+          import os
+          from pathlib import Path
+          from fastapi.testclient import TestClient
+          from archagenticrag.playground.server import app
+
+          assert not Path("/app/simulator-api").exists(), "simulator-api must not be packaged"
+          assert not Path("/app/.env").exists(), ".env must not be packaged"
+
+          with TestClient(app) as client:
+              health = client.get("/health")
+              assert health.status_code == 200 and health.json()["status"] == "ok", health.text
+
+              unauth_meta = client.get("/api/playground/meta")
+              assert unauth_meta.status_code == 401, unauth_meta.text
+
+              meta = client.get(
+                  "/api/playground/meta",
+                  headers={"X-Playground-Token": os.environ["PLAYGROUND_API_TOKEN"]},
+              )
+              assert meta.status_code == 200, meta.text
+              payload = meta.json()
+              assert len(payload["corpus_docs"]) > 0, "corpus_docs empty"
+              assert len(payload["demo_questions"]) > 0, "demo_questions empty"
+              assert payload["pricing_models_loaded"] > 0, "pricing_models_loaded == 0"
+              print(f"Smoke test OK: {len(payload['corpus_docs'])} docs, {len(payload['demo_questions'])} questions")
+          PY

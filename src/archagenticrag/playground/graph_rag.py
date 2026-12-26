@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import tempfile
@@ -24,8 +25,21 @@ from pydantic import BaseModel, Field
 from archagenticrag.playground.providers import CallBudgetExceededError, redact_secrets
 from archagenticrag.playground.schemas import GraphEdge, GraphNode, GraphPayload
 
+_LOGGER = logging.getLogger(__name__)
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 GRAPH_CACHE_DIR = _REPO_ROOT / ".cache" / "rag_playground" / "graphs"
+
+
+def get_graph_cache_dir() -> Path:
+    """Return configured Graph RAG cache directory (preserving repo default when unset)."""
+    override = os.environ.get("PLAYGROUND_CACHE_DIR", "").strip()
+    if override:
+        return Path(override) / "graphs"
+    return GRAPH_CACHE_DIR
+
+
+def _fallback_graph_cache_dir() -> Path:
+    return Path(tempfile.gettempdir()) / "archagenticrag_playground" / "graphs"
 
 EXTRACT_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -259,10 +273,14 @@ def _dict_to_graph(data: dict[str, Any]) -> nx.DiGraph:
 
 
 def list_cached_graphs() -> list[dict[str, Any]]:
-    if not GRAPH_CACHE_DIR.exists():
-        return []
+    cdir = get_graph_cache_dir()
+    if not cdir.exists():
+        fb = _fallback_graph_cache_dir()
+        if not fb.exists():
+            return []
+        cdir = fb
     items: list[dict[str, Any]] = []
-    for path in sorted(GRAPH_CACHE_DIR.glob("*.json")):
+    for path in sorted(cdir.glob("*.json")):
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
             items.append(
@@ -278,6 +296,29 @@ def list_cached_graphs() -> list[dict[str, Any]]:
         except Exception:
             continue
     return items
+
+
+def _write_json_atomic(target_dir: Path, cache_key: str, payload: dict[str, Any]) -> None:
+    target_dir.mkdir(parents=True, exist_ok=True)
+    cache_file = target_dir / f"{cache_key}.json"
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target_dir,
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = tmp.name
+            json.dump(payload, tmp, indent=2)
+        os.replace(tmp_path, cache_file)
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 def build_or_load_graph(
@@ -296,7 +337,7 @@ def build_or_load_graph(
 
     Returns ``(graph, metadata, cache_hit)``.
     """
-    cdir = cache_dir or GRAPH_CACHE_DIR
+    cdir = cache_dir or get_graph_cache_dir()
     effective_model = model_used if extractor == "llm" else "heuristic"
     cache_key = compute_graph_cache_key(
         corpus_key=corpus_key,
@@ -306,15 +347,17 @@ def build_or_load_graph(
         model_name=effective_model,
     )
     cache_file = cdir / f"{cache_key}.json"
+    fallback_file = _fallback_graph_cache_dir() / f"{cache_key}.json"
 
-    if cache_file.exists() and not force_rebuild:
-        try:
-            raw = json.loads(cache_file.read_text(encoding="utf-8"))
-            if isinstance(raw, dict) and "nodes" in raw and "edges" in raw:
-                g = _dict_to_graph(raw)
-                return g, raw, True
-        except (OSError, json.JSONDecodeError, KeyError, TypeError):
-            pass  # Corrupt cache file; rebuild cleanly.
+    for candidate_file in (cache_file, fallback_file):
+        if candidate_file.exists() and not force_rebuild:
+            try:
+                raw = json.loads(candidate_file.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and "nodes" in raw and "edges" in raw:
+                    g = _dict_to_graph(raw)
+                    return g, raw, True
+            except (OSError, json.JSONDecodeError, KeyError, TypeError):
+                pass  # Corrupt cache file; rebuild cleanly.
 
     g = nx.DiGraph()
     warnings: list[str] = []
@@ -394,25 +437,25 @@ def build_or_load_graph(
     )
     # Never persist degraded partial-fallback graphs under a clean LLM cache key.
     if not partial_fallback:
-        cdir.mkdir(parents=True, exist_ok=True)
-        tmp_path: str | None = None
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=cdir,
-                suffix=".tmp",
-                delete=False,
-            ) as tmp:
-                tmp_path = tmp.name
-                json.dump(payload, tmp, indent=2)
-            os.replace(tmp_path, cache_file)
-        finally:
-            if tmp_path and os.path.exists(tmp_path):
+            _write_json_atomic(cdir, cache_key, payload)
+        except OSError as exc:
+            _LOGGER.warning("Graph cache write failed (%s); attempting temp fallback.", redact_secrets(exc))
+            fallback_dir = _fallback_graph_cache_dir()
+            persisted = False
+            if fallback_dir != cdir:
                 try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
+                    warnings.append("Graph cache directory is read-only; stored in temporary cache.")
+                    _write_json_atomic(fallback_dir, cache_key, payload)
+                    persisted = True
+                except OSError as fallback_exc:
+                    warnings.pop()
+                    _LOGGER.warning(
+                        "Graph cache fallback write failed (%s); skipping persistence.",
+                        redact_secrets(fallback_exc),
+                    )
+            if not persisted:
+                warnings.append("Graph cache persistence skipped (filesystem is read-only).")
     else:
         warnings.append("Graph was NOT cached because at least one chunk fell back from LLM to heuristic extraction.")
     return g, payload, False
