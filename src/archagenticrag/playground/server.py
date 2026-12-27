@@ -10,6 +10,7 @@ Run:
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import hmac
 import json
 import logging
 import os
@@ -29,7 +30,19 @@ from archagenticrag.playground.agui import (
     sanitize_snapshot_payload,
     stream_controlled_tool_events,
     stream_idempotent_replay_events,
+    stream_multi_agent_events,
     stream_playground_events,
+)
+from archagenticrag.playground.multi_agent import (
+    BudgetExceededError,
+    CircularDelegationError,
+    InvalidDelegationError,
+    MultiAgentRunRequest,
+    RecursiveDelegationError,
+    UnauthorizedDelegationError,
+    UnknownAgentError,
+    build_default_agent_registry,
+    run_multi_agent_workflow,
 )
 from archagenticrag.playground.authorization import (
     ApprovalInvalidError,
@@ -46,6 +59,7 @@ from archagenticrag.playground.authorization import (
 from archagenticrag.playground.store import (
     ExecutionStatus,
     IllegalLifecycleTransitionError,
+    VersionConflictError,
     PlaygroundStateStore,
     canonical_request_digest,
     get_state_db_path,
@@ -104,6 +118,7 @@ _LOGGER = logging.getLogger("archagenticrag.playground.server")
 _STORE_LOCK = threading.Lock()
 _STORE_CACHE: dict[str, PlaygroundStateStore] = {}
 _TOOL_REGISTRY = build_default_tool_registry()
+_AGENT_REGISTRY = build_default_agent_registry()
 
 
 def get_state_store() -> PlaygroundStateStore:
@@ -213,6 +228,35 @@ def _finalize_tracked_outcome(
         )
     except IllegalLifecycleTransitionError:
         pass
+    if operation in {"playground.agents_run", "playground.agents_stream"}:
+        ma_rec = store.get_multi_agent_execution(execution_id)
+        if (
+            ma_rec is not None
+            and str(ma_rec["status"])
+            not in {
+                ExecutionStatus.COMPLETED.value,
+                ExecutionStatus.FAILED.value,
+                ExecutionStatus.CANCELLED.value,
+                ExecutionStatus.TIMED_OUT.value,
+            }
+            and str(ma_rec["status"]) != status.value
+        ):
+            try:
+                ownership_obj = json.loads(ma_rec["ownership_json"] or "{}")
+            except ValueError:
+                ownership_obj = {}
+            try:
+                store.update_multi_agent_execution_versioned(
+                    execution_id=execution_id,
+                    expected_version=int(ma_rec["version"]),
+                    status=status.value,
+                    ownership=ownership_obj,
+                    result_payload=payload if isinstance(payload, dict) else None,
+                    error_code=error_code,
+                    error_detail=error_detail,
+                )
+            except (VersionConflictError, IllegalLifecycleTransitionError):
+                pass
     if idempotency_key:
         store.finalize_idempotency(
             user_id=user_id,
@@ -224,6 +268,30 @@ def _finalize_tracked_outcome(
             response_payload=payload,
             retryable=retryable,
         )
+
+
+def _verify_multi_agent_resume_plan(
+    *,
+    store: PlaygroundStateStore,
+    user_id: str,
+    execution_id: str,
+    plan_digest: str,
+) -> None:
+    existing_exec = store.get_execution(execution_id)
+    if existing_exec is None:
+        return
+    if existing_exec["user_id"] != user_id:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Execution '{execution_id}' already exists in status '{existing_exec['status']}'.",
+        )
+    if existing_exec["status"] == ExecutionStatus.APPROVAL_PENDING.value:
+        ma_rec = store.get_multi_agent_execution(execution_id)
+        if ma_rec is not None and not hmac.compare_digest(str(ma_rec["request_digest"]), plan_digest):
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot modify multi-agent plan, query, or budget while resuming an APPROVAL_PENDING execution.",
+            )
 
 
 def _create_unkeyed_execution(
@@ -1358,6 +1426,424 @@ def legacy_pipelines():
         }
         for s in STRATEGY_CATALOG
     ]
+
+
+# ── Phase 12 Multi-Agent Coordination Endpoints ──────────────────────────────
+
+
+@app.get(
+    "/api/playground/agents",
+    dependencies=[
+        Depends(require_playground_auth),
+        Depends(rate_limit_dependency("agents_list", 60)),
+    ],
+)
+def playground_list_agents(request: Request) -> dict[str, Any]:
+    identity = _resolve_caller_identity(request)
+    _ensure_not_revoked(identity, {"agent:delegate"})
+    return {
+        "caller_identity": {
+            "agent_id": identity.agent_id,
+            "role": identity.role,
+            "user_id": identity.user_id,
+            "session_id": identity.session_id,
+            "allowed_capabilities": sorted(identity.allowed_capabilities),
+            "allowed_tools": sorted(identity.allowed_tools),
+        },
+        "agents": _AGENT_REGISTRY.list_agents(),
+    }
+
+
+@app.post(
+    "/api/playground/agents/run",
+    response_model=None,
+    dependencies=[
+        Depends(require_playground_auth),
+        Depends(rate_limit_dependency("agents_run", 20)),
+    ],
+)
+def playground_agents_run(req: MultiAgentRunRequest, request: Request) -> JSONResponse:
+    identity = _resolve_caller_identity(request)
+    _ensure_not_revoked(identity, {"agent:delegate", "playground:run"})
+    store = get_state_store()
+    idem_key, retry_failed = _extract_idempotency(request, req.idempotency_key)
+    execution_id = (
+        (req.execution_id or request.headers.get("x-execution-id") or "").strip()[:128]
+        or f"exec_{uuid.uuid4().hex[:14]}"
+    )
+    approval_id = request.headers.get("x-approval-id")
+    plan_digest = canonical_request_digest(
+        req.model_dump(mode="json", exclude={"execution_id", "idempotency_key", "thread_id", "approvals"})
+    )
+    req_digest = canonical_request_digest(
+        {
+            **req.model_dump(mode="json", exclude={"execution_id", "idempotency_key", "thread_id"}),
+            "header_approval_id": approval_id,
+        }
+    )
+    _verify_multi_agent_resume_plan(
+        store=store,
+        user_id=identity.user_id,
+        execution_id=execution_id,
+        plan_digest=plan_digest,
+    )
+
+    if idem_key:
+        try:
+            slot = store.acquire_idempotency(
+                user_id=identity.user_id,
+                session_id=identity.session_id,
+                operation="playground.agents_run",
+                idempotency_key=idem_key,
+                request_digest=req_digest,
+                execution_id=execution_id,
+                retry_failed=retry_failed,
+            )
+        except IllegalLifecycleTransitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        action = slot["action"]
+        rec = slot["record"]
+        if action == "CONFLICT":
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency-Key reused with different multi-agent parameters.",
+            )
+        if action == "IN_PROGRESS":
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "detail": "Multi-agent execution with this Idempotency-Key is currently in progress.",
+                    "code": "EXECUTION_IN_PROGRESS",
+                    "execution_id": rec["execution_id"],
+                },
+            )
+        if action in {"REPLAY_COMPLETED", "REPLAY_PENDING", "REPLAY_TERMINAL"}:
+            stored_payload = json.loads(rec["response_json"] or "{}")
+            return JSONResponse(
+                status_code=int(rec["response_status"] or 200),
+                content=stored_payload,
+                headers={"X-Idempotent-Replay": "true", "X-Execution-Id": str(rec["execution_id"])},
+            )
+        execution_id = str(rec["execution_id"])
+    else:
+        _create_unkeyed_execution(
+            store=store,
+            identity=identity,
+            operation="playground.agents_run",
+            execution_id=execution_id,
+            req_digest=req_digest,
+            allow_approval_resume=True,
+        )
+
+    current_exec = store.get_execution(execution_id)
+    try:
+        if current_exec and current_exec["status"] == ExecutionStatus.CREATED.value:
+            store.transition_execution(
+                execution_id=execution_id,
+                to_status=ExecutionStatus.AUTHORIZATION_PENDING,
+            )
+    except IllegalLifecycleTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    try:
+        store.transition_execution(execution_id=execution_id, to_status=ExecutionStatus.RUNNING)
+        res = run_multi_agent_workflow(
+            req,
+            caller_identity=identity,
+            store=store,
+            execution_id=execution_id,
+            agent_registry=_AGENT_REGISTRY,
+            tool_registry=_TOOL_REGISTRY,
+            header_approval_id=approval_id,
+        )
+        payload = sanitize_snapshot_payload(res.model_dump(mode="json"))
+        http_status = 409 if res.status == ExecutionStatus.APPROVAL_PENDING else 200
+        resolved_error_code = (
+            "APPROVAL_REQUIRED"
+            if res.status == ExecutionStatus.APPROVAL_PENDING
+            else (
+                "CANCELLED"
+                if res.status == ExecutionStatus.CANCELLED
+                else (
+                    "TIMEOUT"
+                    if res.status == ExecutionStatus.TIMED_OUT
+                    else (
+                        next((t.error_code for t in res.tasks if t.error_code), "FAILED")
+                        if res.status == ExecutionStatus.FAILED
+                        else None
+                    )
+                )
+            )
+        )
+        _finalize_tracked_outcome(
+            store=store,
+            user_id=identity.user_id,
+            operation="playground.agents_run",
+            idempotency_key=idem_key,
+            execution_id=execution_id,
+            status=res.status,
+            http_status=http_status,
+            payload=payload,
+            error_code=resolved_error_code,
+            error_detail=sanitize_error_detail(res.error) if res.error else None,
+            retryable=res.status in {ExecutionStatus.FAILED, ExecutionStatus.TIMED_OUT},
+        )
+        return JSONResponse(status_code=http_status, content=payload, headers={"X-Execution-Id": execution_id})
+    except IllegalLifecycleTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except UnknownAgentError as exc:
+        detail = sanitize_error_detail(exc)
+        _finalize_tracked_outcome(
+            store=store,
+            user_id=identity.user_id,
+            operation="playground.agents_run",
+            idempotency_key=idem_key,
+            execution_id=execution_id,
+            status=ExecutionStatus.FAILED,
+            http_status=404,
+            payload={"detail": detail},
+            error_code="UNKNOWN_AGENT",
+            error_detail=detail,
+            retryable=False,
+        )
+        raise HTTPException(status_code=404, detail=detail) from exc
+    except (UnauthorizedDelegationError, AuthorizationDeniedError) as exc:
+        detail = sanitize_error_detail(exc)
+        _finalize_tracked_outcome(
+            store=store,
+            user_id=identity.user_id,
+            operation="playground.agents_run",
+            idempotency_key=idem_key,
+            execution_id=execution_id,
+            status=ExecutionStatus.FAILED,
+            http_status=403,
+            payload={"detail": detail},
+            error_code="UNAUTHORIZED_DELEGATION",
+            error_detail=detail,
+            retryable=False,
+        )
+        raise HTTPException(status_code=403, detail=detail) from exc
+    except (
+        CircularDelegationError,
+        RecursiveDelegationError,
+        InvalidDelegationError,
+        BudgetExceededError,
+        ValueError,
+    ) as exc:
+        detail = sanitize_error_detail(exc)
+        _finalize_tracked_outcome(
+            store=store,
+            user_id=identity.user_id,
+            operation="playground.agents_run",
+            idempotency_key=idem_key,
+            execution_id=execution_id,
+            status=ExecutionStatus.FAILED,
+            http_status=400,
+            payload={"detail": detail},
+            error_code=type(exc).__name__,
+            error_detail=detail,
+            retryable=False,
+        )
+        raise HTTPException(status_code=400, detail=detail) from exc
+    except Exception as exc:
+        detail = "Multi-agent workflow failed due to an internal error."
+        _finalize_tracked_outcome(
+            store=store,
+            user_id=identity.user_id,
+            operation="playground.agents_run",
+            idempotency_key=idem_key,
+            execution_id=execution_id,
+            status=ExecutionStatus.FAILED,
+            http_status=500,
+            payload={"detail": detail},
+            error_code=type(exc).__name__,
+            error_detail=detail,
+            retryable=True,
+        )
+        _LOGGER.error("Multi-agent run failed (%s): %s", type(exc).__name__, redact_secrets(exc))
+        raise HTTPException(status_code=500, detail=detail) from exc
+
+
+@app.post(
+    "/api/playground/agents/stream",
+    response_model=None,
+    dependencies=[
+        Depends(require_playground_auth),
+        Depends(rate_limit_dependency("agents_stream", 20)),
+    ],
+)
+async def playground_agents_stream(req: MultiAgentRunRequest, request: Request) -> StreamingResponse | JSONResponse:
+    identity = _resolve_caller_identity(request)
+    _ensure_not_revoked(identity, {"agent:delegate", "playground:run"})
+    store = get_state_store()
+    idem_key, retry_failed = _extract_idempotency(request, req.idempotency_key)
+    execution_id = (
+        (req.execution_id or request.headers.get("x-execution-id") or "").strip()[:128]
+        or f"exec_{uuid.uuid4().hex[:14]}"
+    )
+    approval_id = request.headers.get("x-approval-id")
+    plan_digest = canonical_request_digest(
+        req.model_dump(mode="json", exclude={"execution_id", "idempotency_key", "thread_id", "approvals"})
+    )
+    req_digest = canonical_request_digest(
+        {
+            **req.model_dump(mode="json", exclude={"execution_id", "idempotency_key", "thread_id"}),
+            "header_approval_id": approval_id,
+        }
+    )
+    _verify_multi_agent_resume_plan(
+        store=store,
+        user_id=identity.user_id,
+        execution_id=execution_id,
+        plan_digest=plan_digest,
+    )
+
+    if idem_key:
+        try:
+            slot = store.acquire_idempotency(
+                user_id=identity.user_id,
+                session_id=identity.session_id,
+                operation="playground.agents_stream",
+                idempotency_key=idem_key,
+                request_digest=req_digest,
+                execution_id=execution_id,
+                retry_failed=retry_failed,
+            )
+        except IllegalLifecycleTransitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        action = slot["action"]
+        rec = slot["record"]
+        if action == "CONFLICT":
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency-Key reused with different multi-agent stream parameters.",
+            )
+        if action == "IN_PROGRESS":
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "detail": "Multi-agent stream with this Idempotency-Key is currently in progress.",
+                    "code": "EXECUTION_IN_PROGRESS",
+                    "execution_id": rec["execution_id"],
+                },
+            )
+        if action in {"REPLAY_COMPLETED", "REPLAY_PENDING", "REPLAY_TERMINAL"}:
+            stored_payload = json.loads(rec["response_json"] or "{}")
+            return StreamingResponse(
+                stream_idempotent_replay_events(
+                    execution_id=str(rec["execution_id"]),
+                    status=ExecutionStatus(str(rec["status"])),
+                    payload=stored_payload,
+                    thread_id=req.thread_id,
+                ),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache, no-transform",
+                    "Connection": "keep-alive",
+                    "X-Accel-Buffering": "no",
+                    "X-Idempotent-Replay": "true",
+                    "X-Execution-Id": str(rec["execution_id"]),
+                },
+            )
+        execution_id = str(rec["execution_id"])
+    else:
+        _create_unkeyed_execution(
+            store=store,
+            identity=identity,
+            operation="playground.agents_stream",
+            execution_id=execution_id,
+            req_digest=req_digest,
+            allow_approval_resume=True,
+        )
+
+    current_exec = store.get_execution(execution_id)
+    try:
+        if current_exec and current_exec["status"] == ExecutionStatus.CREATED.value:
+            store.transition_execution(
+                execution_id=execution_id,
+                to_status=ExecutionStatus.AUTHORIZATION_PENDING,
+            )
+        store.transition_execution(execution_id=execution_id, to_status=ExecutionStatus.RUNNING)
+    except IllegalLifecycleTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    def _on_complete(
+        st: ExecutionStatus,
+        http_status: int,
+        payload: Any,
+        err_code: str | None,
+        err_detail: str | None,
+        retryable: bool,
+    ) -> None:
+        _finalize_tracked_outcome(
+            store=store,
+            user_id=identity.user_id,
+            operation="playground.agents_stream",
+            idempotency_key=idem_key,
+            execution_id=execution_id,
+            status=st,
+            http_status=http_status,
+            payload=payload,
+            error_code=err_code,
+            error_detail=err_detail,
+            retryable=retryable,
+        )
+
+    return StreamingResponse(
+        stream_multi_agent_events(
+            req,
+            caller_identity=identity,
+            store=store,
+            execution_id=execution_id,
+            agent_registry=_AGENT_REGISTRY,
+            tool_registry=_TOOL_REGISTRY,
+            header_approval_id=approval_id,
+            is_disconnected=request.is_disconnected,
+            on_complete=_on_complete,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+            "X-Execution-Id": execution_id,
+        },
+    )
+
+
+@app.get(
+    "/api/playground/agents/executions/{execution_id}",
+    dependencies=[Depends(require_playground_auth)],
+)
+def playground_get_multi_agent_execution(execution_id: str, request: Request) -> dict[str, Any]:
+    identity = _resolve_caller_identity(request)
+    _ensure_not_revoked(identity)
+    store = get_state_store()
+    ma_rec = store.get_multi_agent_execution(execution_id)
+    if ma_rec is None:
+        raise HTTPException(status_code=404, detail="Multi-agent execution record not found.")
+    if ma_rec["user_id"] != identity.user_id and identity.role != "operator":
+        raise HTTPException(status_code=403, detail="Not authorized to inspect this multi-agent execution.")
+    delegations = store.list_delegation_records(execution_id)
+    return {
+        "execution": {
+            "execution_id": ma_rec["execution_id"],
+            "user_id": ma_rec["user_id"],
+            "session_id": ma_rec["session_id"],
+            "status": ma_rec["status"],
+            "coordinator_agent_id": ma_rec["coordinator_agent_id"],
+            "version": ma_rec["version"],
+            "budget": json.loads(ma_rec["budget_json"] or "{}"),
+            "plan": json.loads(ma_rec["plan_json"] or "[]"),
+            "ownership": json.loads(ma_rec["ownership_json"] or "{}"),
+            "result": json.loads(ma_rec["result_json"]) if ma_rec.get("result_json") else None,
+            "error_code": ma_rec.get("error_code"),
+            "error_detail": ma_rec.get("error_detail"),
+        },
+        "delegations": delegations,
+    }
 
 
 def get_app() -> FastAPI:

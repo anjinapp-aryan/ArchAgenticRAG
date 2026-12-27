@@ -101,6 +101,32 @@ class IllegalLifecycleTransitionError(RuntimeError):
     """Raised when an execution lifecycle transition violates LEGAL_LIFECYCLE_TRANSITIONS."""
 
 
+class VersionConflictError(RuntimeError):
+    """Raised when an optimistic version check fails during SQLite state update."""
+
+
+_TERMINAL_EXECUTION_STATUS_VALUES = frozenset(
+    {
+        ExecutionStatus.COMPLETED.value,
+        ExecutionStatus.FAILED.value,
+        ExecutionStatus.CANCELLED.value,
+        ExecutionStatus.TIMED_OUT.value,
+    }
+)
+_TERMINAL_DELEGATION_STATUS_VALUES = frozenset(
+    {"COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"}
+)
+_TOOL_RESUME_OPS = frozenset({"playground.tool_execute", "playground.tool_stream"})
+_AGENT_RESUME_OPS = frozenset({"playground.agents_run", "playground.agents_stream"})
+
+
+def _can_resume_same_operation_group(existing_op: str, incoming_op: str) -> bool:
+    return (
+        (existing_op in _TOOL_RESUME_OPS and incoming_op in _TOOL_RESUME_OPS)
+        or (existing_op in _AGENT_RESUME_OPS and incoming_op in _AGENT_RESUME_OPS)
+    )
+
+
 def canonical_request_digest(payload: Any) -> str:
     """Return a canonical SHA-256 hex digest for idempotency request matching."""
     canonical = json.dumps(
@@ -241,6 +267,49 @@ class PlaygroundStateStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_idempotency_expires
                     ON idempotency_records (expires_at);
+
+                CREATE TABLE IF NOT EXISTS multi_agent_executions (
+                    execution_id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    coordinator_agent_id TEXT NOT NULL,
+                    request_digest TEXT NOT NULL,
+                    budget_json TEXT NOT NULL,
+                    plan_json TEXT NOT NULL,
+                    ownership_json TEXT NOT NULL,
+                    result_json TEXT,
+                    error_code TEXT,
+                    error_detail TEXT,
+                    version INTEGER NOT NULL DEFAULT 1,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_multi_agent_user
+                    ON multi_agent_executions (user_id, created_at);
+
+                CREATE TABLE IF NOT EXISTS delegation_records (
+                    execution_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL,
+                    parent_task_id TEXT,
+                    depth INTEGER NOT NULL,
+                    agent_id TEXT NOT NULL,
+                    agent_type TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    input_digest TEXT NOT NULL,
+                    scoped_context_json TEXT NOT NULL,
+                    result_json TEXT,
+                    approval_id TEXT,
+                    error_code TEXT,
+                    error_detail TEXT,
+                    retry_count INTEGER NOT NULL DEFAULT 0,
+                    version INTEGER NOT NULL DEFAULT 1,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (execution_id, task_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_delegation_parent
+                    ON delegation_records (execution_id, parent_task_id);
                 """
             )
 
@@ -750,8 +819,7 @@ class PlaygroundStateStore:
                     allow_approval_resume
                     and existing["user_id"] == user_id
                     and existing["status"] == ExecutionStatus.APPROVAL_PENDING.value
-                    and existing["operation"] in {"playground.tool_execute", "playground.tool_stream"}
-                    and operation in {"playground.tool_execute", "playground.tool_stream"}
+                    and _can_resume_same_operation_group(str(existing["operation"]), operation)
                 ):
                     cur = self._conn.execute(
                         """
@@ -819,7 +887,13 @@ class PlaygroundStateStore:
                 if row is None:
                     raise KeyError(f"Execution '{execution_id}' not found.")
                 current = ExecutionStatus(str(row["status"]))
-                if to_status not in LEGAL_LIFECYCLE_TRANSITIONS[current]:
+                op = str(row["operation"])
+                allow_ma_pause = (
+                    current == ExecutionStatus.RUNNING
+                    and to_status == ExecutionStatus.APPROVAL_PENDING
+                    and op in _AGENT_RESUME_OPS
+                )
+                if not allow_ma_pause and to_status not in LEGAL_LIFECYCLE_TRANSITIONS[current]:
                     raise IllegalLifecycleTransitionError(
                         f"Illegal execution transition {current.value} -> {to_status.value}."
                     )
@@ -1014,8 +1088,7 @@ class PlaygroundStateStore:
                 elif (
                     existing_exec["user_id"] == user_id
                     and existing_exec["status"] == ExecutionStatus.APPROVAL_PENDING.value
-                    and existing_exec["operation"] in {"playground.tool_execute", "playground.tool_stream"}
-                    and operation in {"playground.tool_execute", "playground.tool_stream"}
+                    and _can_resume_same_operation_group(str(existing_exec["operation"]), operation)
                 ):
                     cur = self._conn.execute(
                         """
@@ -1099,3 +1172,312 @@ class PlaygroundStateStore:
             except Exception:
                 self._conn.execute("ROLLBACK")
                 raise
+
+    # ── Phase 12 Multi-Agent State & Delegation Records ───────────────────────
+
+    def save_multi_agent_execution(
+        self,
+        *,
+        execution_id: str,
+        user_id: str,
+        session_id: str,
+        status: str,
+        coordinator_agent_id: str,
+        request_digest: str,
+        budget: dict[str, Any],
+        plan: list[dict[str, Any]],
+        ownership: dict[str, Any],
+        result_payload: Any | None = None,
+        error_code: str | None = None,
+        error_detail: str | None = None,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts = time.time() if now is None else now
+        res_json = (
+            json.dumps(result_payload, ensure_ascii=False, default=str)
+            if result_payload is not None
+            else None
+        )
+        clean_err = redact_secrets(error_detail, max_len=320) if error_detail else None
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                existing = self._conn.execute(
+                    "SELECT user_id, status, version FROM multi_agent_executions WHERE execution_id = ?",
+                    (execution_id,),
+                ).fetchone()
+                if existing is None:
+                    self._conn.execute(
+                        """
+                        INSERT INTO multi_agent_executions (
+                            execution_id, user_id, session_id, status, coordinator_agent_id,
+                            request_digest, budget_json, plan_json, ownership_json, result_json,
+                            error_code, error_detail, version, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                        """,
+                        (
+                            execution_id,
+                            user_id,
+                            session_id,
+                            status,
+                            coordinator_agent_id,
+                            request_digest,
+                            json.dumps(budget, ensure_ascii=False, default=str),
+                            json.dumps(plan, ensure_ascii=False, default=str),
+                            json.dumps(ownership, ensure_ascii=False, default=str),
+                            res_json,
+                            error_code,
+                            clean_err,
+                            ts,
+                            ts,
+                        ),
+                    )
+                else:
+                    if str(existing["user_id"]) != user_id:
+                        raise PermissionError(
+                            f"Multi-agent execution '{execution_id}' belongs to another user."
+                        )
+                    if str(existing["status"]) in _TERMINAL_EXECUTION_STATUS_VALUES:
+                        raise IllegalLifecycleTransitionError(
+                            f"Multi-agent execution '{execution_id}' is already terminal ({existing['status']})."
+                        )
+                    ver = int(existing["version"])
+                    cur = self._conn.execute(
+                        """
+                        UPDATE multi_agent_executions
+                        SET status = ?, plan_json = ?, ownership_json = ?,
+                            result_json = COALESCE(?, result_json),
+                            error_code = COALESCE(?, error_code),
+                            error_detail = COALESCE(?, error_detail),
+                            version = ?, updated_at = ?
+                        WHERE execution_id = ? AND version = ?
+                        """,
+                        (
+                            status,
+                            json.dumps(plan, ensure_ascii=False, default=str),
+                            json.dumps(ownership, ensure_ascii=False, default=str),
+                            res_json,
+                            error_code,
+                            clean_err,
+                            ver + 1,
+                            ts,
+                            execution_id,
+                            ver,
+                        ),
+                    )
+                    if cur.rowcount != 1:
+                        raise VersionConflictError(
+                            f"Multi-agent execution '{execution_id}' version conflict."
+                        )
+                row = self._conn.execute(
+                    "SELECT * FROM multi_agent_executions WHERE execution_id = ?",
+                    (execution_id,),
+                ).fetchone()
+                self._conn.execute("COMMIT")
+                return dict(row)
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def update_multi_agent_execution_versioned(
+        self,
+        *,
+        execution_id: str,
+        expected_version: int,
+        status: str,
+        ownership: dict[str, Any],
+        result_payload: Any | None = None,
+        error_code: str | None = None,
+        error_detail: str | None = None,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts = time.time() if now is None else now
+        res_json = (
+            json.dumps(result_payload, ensure_ascii=False, default=str)
+            if result_payload is not None
+            else None
+        )
+        clean_err = redact_secrets(error_detail, max_len=320) if error_detail else None
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                existing = self._conn.execute(
+                    "SELECT status, version FROM multi_agent_executions WHERE execution_id = ?",
+                    (execution_id,),
+                ).fetchone()
+                if existing is None:
+                    raise VersionConflictError(
+                        f"Multi-agent execution '{execution_id}' not found."
+                    )
+                if int(existing["version"]) != expected_version:
+                    raise VersionConflictError(
+                        f"Multi-agent execution '{execution_id}' expected version {expected_version}."
+                    )
+                if str(existing["status"]) in _TERMINAL_EXECUTION_STATUS_VALUES:
+                    raise IllegalLifecycleTransitionError(
+                        f"Multi-agent execution '{execution_id}' is already terminal ({existing['status']})."
+                    )
+                cur = self._conn.execute(
+                    """
+                    UPDATE multi_agent_executions
+                    SET status = ?, ownership_json = ?,
+                        result_json = COALESCE(?, result_json),
+                        error_code = COALESCE(?, error_code),
+                        error_detail = COALESCE(?, error_detail),
+                        version = ?, updated_at = ?
+                    WHERE execution_id = ? AND version = ?
+                    """,
+                    (
+                        status,
+                        json.dumps(ownership, ensure_ascii=False, default=str),
+                        res_json,
+                        error_code,
+                        clean_err,
+                        expected_version + 1,
+                        ts,
+                        execution_id,
+                        expected_version,
+                    ),
+                )
+                if cur.rowcount != 1:
+                    raise VersionConflictError(
+                        f"Multi-agent execution '{execution_id}' expected version {expected_version}."
+                    )
+                row = self._conn.execute(
+                    "SELECT * FROM multi_agent_executions WHERE execution_id = ?",
+                    (execution_id,),
+                ).fetchone()
+                self._conn.execute("COMMIT")
+                return dict(row)
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def get_multi_agent_execution(self, execution_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM multi_agent_executions WHERE execution_id = ?",
+                (execution_id,),
+            ).fetchone()
+            return dict(row) if row is not None else None
+
+    def upsert_delegation_record(
+        self,
+        *,
+        execution_id: str,
+        task_id: str,
+        parent_task_id: str | None,
+        depth: int,
+        agent_id: str,
+        agent_type: str,
+        status: str,
+        input_digest: str,
+        scoped_context: dict[str, Any],
+        result_payload: Any | None = None,
+        approval_id: str | None = None,
+        error_code: str | None = None,
+        error_detail: str | None = None,
+        retry_count: int = 0,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts = time.time() if now is None else now
+        res_json = (
+            json.dumps(result_payload, ensure_ascii=False, default=str)
+            if result_payload is not None
+            else None
+        )
+        clean_err = redact_secrets(error_detail, max_len=320) if error_detail else None
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                existing = self._conn.execute(
+                    "SELECT status, version FROM delegation_records WHERE execution_id = ? AND task_id = ?",
+                    (execution_id, task_id),
+                ).fetchone()
+                if existing is None:
+                    self._conn.execute(
+                        """
+                        INSERT INTO delegation_records (
+                            execution_id, task_id, parent_task_id, depth, agent_id, agent_type,
+                            status, input_digest, scoped_context_json, result_json, approval_id,
+                            error_code, error_detail, retry_count, version, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                        """,
+                        (
+                            execution_id,
+                            task_id,
+                            parent_task_id,
+                            depth,
+                            agent_id,
+                            agent_type,
+                            status,
+                            input_digest,
+                            json.dumps(scoped_context, ensure_ascii=False, default=str),
+                            res_json,
+                            approval_id,
+                            error_code,
+                            clean_err,
+                            retry_count,
+                            ts,
+                            ts,
+                        ),
+                    )
+                else:
+                    cur_status = str(existing["status"])
+                    if cur_status in _TERMINAL_DELEGATION_STATUS_VALUES:
+                        raise IllegalLifecycleTransitionError(
+                            f"Delegation task '{task_id}' is already terminal ({cur_status}) and cannot transition to '{status}'."
+                        )
+                    ver = int(existing["version"])
+                    cur = self._conn.execute(
+                        """
+                        UPDATE delegation_records
+                        SET status = ?, result_json = COALESCE(?, result_json),
+                            approval_id = COALESCE(?, approval_id),
+                            error_code = ?, error_detail = ?,
+                            retry_count = ?, version = ?, updated_at = ?
+                        WHERE execution_id = ? AND task_id = ? AND version = ?
+                        """,
+                        (
+                            status,
+                            res_json,
+                            approval_id,
+                            error_code,
+                            clean_err,
+                            retry_count,
+                            ver + 1,
+                            ts,
+                            execution_id,
+                            task_id,
+                            ver,
+                        ),
+                    )
+                    if cur.rowcount != 1:
+                        raise VersionConflictError(
+                            f"Delegation task '{task_id}' version conflict."
+                        )
+                row = self._conn.execute(
+                    "SELECT * FROM delegation_records WHERE execution_id = ? AND task_id = ?",
+                    (execution_id, task_id),
+                ).fetchone()
+                self._conn.execute("COMMIT")
+                return dict(row)
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def get_delegation_record(self, execution_id: str, task_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM delegation_records WHERE execution_id = ? AND task_id = ?",
+                (execution_id, task_id),
+            ).fetchone()
+            return dict(row) if row is not None else None
+
+    def list_delegation_records(self, execution_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM delegation_records WHERE execution_id = ? ORDER BY depth ASC, created_at ASC",
+                (execution_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]

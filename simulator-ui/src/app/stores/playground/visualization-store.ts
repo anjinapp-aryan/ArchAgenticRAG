@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { GraphPayload, StrategyId } from "@/app/playground/types";
+import type { GraphPayload } from "@/app/playground/types";
 import type {
   CameraPreset,
   ExecutionEvent,
@@ -12,6 +12,7 @@ import type {
   PlaybackState,
   RendererMode,
   SelectedComponent,
+  VisualizationArchitectureId,
   VisualizationState,
 } from "@/app/playground/visualization/types";
 import {
@@ -76,7 +77,7 @@ interface VisualizationActions {
   setRendererMode: (mode: RendererMode) => void;
   setExecutionSource: (source: ExecutionSource) => void;
   setDemoStepIndex: (stepIndex: number) => void;
-  setArchitectureId: (architectureId: StrategyId) => void;
+  setArchitectureId: (architectureId: VisualizationArchitectureId) => void;
   setSelected: (selected: SelectedComponent | null) => void;
   setHoveredNodeId: (nodeId: string | null) => void;
   clearHoveredNodeId: (nodeId: string) => void;
@@ -90,7 +91,7 @@ interface VisualizationActions {
   setPlaybackSpeed: (speed: PlaybackSpeed) => void;
   completePlayback: (totalSteps: number) => void;
   syncExecution: (payload: {
-    architectureId: StrategyId;
+    architectureId: VisualizationArchitectureId;
     executionId: string | null;
     isRunning: boolean;
     events: ExecutionEvent[];
@@ -101,20 +102,21 @@ interface VisualizationActions {
   setGraphSelection: (selection: GraphSelection | null) => void;
   setGraphFilters: (patch: Partial<GraphFilterState>) => void;
   resetGraphFilters: () => void;
-  setCameraState: (architectureId: StrategyId, preset: CameraPreset) => void;
-  clearCameraState: (architectureId: StrategyId) => void;
+  setCameraState: (architectureId: VisualizationArchitectureId, preset: CameraPreset) => void;
+  clearCameraState: (architectureId: VisualizationArchitectureId) => void;
   setWebglError: (error: string | null) => void;
   resetSelection: () => void;
 }
 
 export type VisualizationStore = VisualizationState & VisualizationActions;
 
-const DEMO_SUPPORTED_STRATEGIES = new Set<StrategyId>([
+const DEMO_SUPPORTED_STRATEGIES = new Set<VisualizationArchitectureId>([
   "naive",
   "advanced",
   "modular",
   "graph",
   "agentic",
+  "multi_agent",
 ]);
 
 export const useVisualizationStore = create<VisualizationStore>((set) => ({

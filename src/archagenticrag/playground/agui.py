@@ -21,6 +21,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field
 
 from archagenticrag.playground.authorization import (
+    AgentIdentity,
     ApprovalInvalidError,
     ApprovalRequiredError,
     AuthorizationDeniedError,
@@ -30,6 +31,18 @@ from archagenticrag.playground.authorization import (
     ToolRegistry,
     ToolTimeoutError,
     authorize_and_execute_tool,
+)
+from archagenticrag.playground.multi_agent import (
+    AgentRegistry,
+    BudgetExceededError,
+    CircularDelegationError,
+    InvalidDelegationError,
+    MultiAgentRunRequest,
+    MultiAgentRunResponse,
+    RecursiveDelegationError,
+    UnauthorizedDelegationError,
+    UnknownAgentError,
+    run_multi_agent_workflow,
 )
 from archagenticrag.playground.providers import redact_secrets
 from archagenticrag.playground.schemas import PlaygroundRequest, PlaygroundResponse, TraceEvent
@@ -744,10 +757,16 @@ async def stream_idempotent_replay_events(
         return
 
     if status == ExecutionStatus.APPROVAL_PENDING:
+        waiting = payload.get("waiting_approval_tasks")
+        waiting_approval = (
+            waiting[0].get("approval")
+            if isinstance(waiting, list) and waiting and isinstance(waiting[0], dict)
+            else None
+        )
         yield encoder.encode(
             CustomEvent(
                 name="archagenticrag.approval_required",
-                value=payload.get("approval") or payload,
+                value=payload.get("approval") or waiting_approval or payload,
                 sequence=next_seq(),
             )
         )
@@ -961,5 +980,459 @@ async def stream_controlled_tool_events(
                 {"detail": "Execution cancelled.", "code": "CANCELLED", "execution_id": eid},
                 "CANCELLED",
                 "Execution cancelled.",
+                False,
+            )
+
+
+async def stream_multi_agent_events(
+    req: MultiAgentRunRequest,
+    *,
+    caller_identity: AgentIdentity,
+    store: PlaygroundStateStore,
+    execution_id: str,
+    agent_registry: AgentRegistry | None = None,
+    tool_registry: ToolRegistry | None = None,
+    header_approval_id: str | None = None,
+    is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+    max_stream_seconds: float | None = None,
+    cancel_event: threading.Event | None = None,
+    on_complete: Callable[[ExecutionStatus, int, Any, str | None, str | None, bool], None] | None = None,
+) -> AsyncIterator[str]:
+    """Stream real Phase 12 multi-agent coordination, delegation, tool, and aggregation AG-UI events."""
+    encoder = AGUIEventEncoder()
+    tid = (req.thread_id or "").strip() or f"thread_{execution_id}"
+    msg_id = f"msg_ma_{execution_id}"
+    seq = 0
+    finalized = False
+
+    def next_seq() -> int:
+        nonlocal seq
+        seq += 1
+        return seq
+
+    def _finish(
+        st: ExecutionStatus,
+        http_status: int,
+        payload: Any,
+        err_code: str | None = None,
+        err_detail: str | None = None,
+        retryable: bool = False,
+    ) -> None:
+        nonlocal finalized
+        if finalized:
+            return
+        finalized = True
+        if on_complete is not None:
+            on_complete(st, http_status, payload, err_code, err_detail, retryable)
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    stop_event = cancel_event if cancel_event is not None else threading.Event()
+    timeout_budget = (
+        max_stream_seconds
+        if max_stream_seconds is not None
+        else min(max(req.budget.max_duration_s + 15.0, 45.0), 295.0)
+    )
+    deadline = loop.time() + timeout_budget
+
+    def _post(item: tuple[str, Any]) -> None:
+        if loop.is_closed():
+            return
+        with suppress(RuntimeError):
+            loop.call_soon_threadsafe(queue.put_nowait, item)
+
+    def _on_agent_event(ev: dict[str, Any]) -> None:
+        _post(("agent_ev", ev))
+
+    def _run_worker() -> None:
+        try:
+            res = run_multi_agent_workflow(
+                req,
+                caller_identity=caller_identity,
+                store=store,
+                execution_id=execution_id,
+                agent_registry=agent_registry,
+                tool_registry=tool_registry,
+                header_approval_id=header_approval_id,
+                cancel_event=stop_event,
+                on_event=_on_agent_event,
+            )
+            _post(("result", res))
+        except RunCancelledError:
+            _post(("cancelled", None))
+        except Exception as exc:
+            _post(("exception", exc))
+
+    worker_task: asyncio.Task[None] | None = None
+    open_steps: set[str] = set()
+    text_started = False
+    terminal_emitted = False
+    result_resp: MultiAgentRunResponse | None = None
+    failure_exc: BaseException | None = None
+    cancelled = False
+
+    def _handle_agent_ev(ev: dict[str, Any]) -> list[AGUIEvent]:
+        out: list[AGUIEvent] = []
+        ev_name = str(ev.get("event") or "agent.progress")
+        task_id = str(ev.get("taskId") or "coordinator")
+        step_name = f"delegate:{task_id}"
+        if ev_name == "delegation.started" and step_name not in open_steps:
+            open_steps.add(step_name)
+            out.append(StepStartedEvent(stepName=step_name, sequence=next_seq()))
+        out.append(
+            CustomEvent(
+                name=f"archagenticrag.{ev_name}",
+                value=ev,
+                sequence=next_seq(),
+            )
+        )
+        if ev_name == "agent.waiting_approval":
+            out.append(
+                CustomEvent(
+                    name="archagenticrag.approval_required",
+                    value=ev.get("approval") or ev,
+                    sequence=next_seq(),
+                )
+            )
+        if ev_name in {
+            "delegation.completed",
+            "agent.waiting_approval",
+            "agent.failed",
+            "agent.cancelled",
+        } and step_name in open_steps:
+            open_steps.discard(step_name)
+            out.append(StepFinishedEvent(stepName=step_name, sequence=next_seq()))
+        return out
+
+    try:
+        yield encoder.encode(RunStartedEvent(threadId=tid, runId=execution_id, sequence=next_seq()))
+        worker_task = asyncio.create_task(asyncio.to_thread(_run_worker))
+
+        while True:
+            if stop_event.is_set() or (is_disconnected is not None and await is_disconnected()):
+                stop_event.set()
+                cancelled = True
+                break
+
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                stop_event.set()
+                failure_exc = TimeoutError("Multi-agent streaming execution timed out.")
+                break
+
+            try:
+                kind, payload = await asyncio.wait_for(queue.get(), timeout=min(0.25, remaining))
+            except TimeoutError:
+                continue
+
+            if kind == "agent_ev":
+                for agui_ev in _handle_agent_ev(payload):
+                    yield encoder.encode(agui_ev)
+            elif kind == "result":
+                result_resp = payload
+                break
+            elif kind == "cancelled":
+                cancelled = True
+                break
+            elif kind == "exception":
+                failure_exc = payload
+                break
+
+        if not cancelled:
+            while not queue.empty():
+                kind, payload = queue.get_nowait()
+                if kind == "agent_ev":
+                    for agui_ev in _handle_agent_ev(payload):
+                        yield encoder.encode(agui_ev)
+
+        # Close any still-open delegation steps cleanly before terminal event
+        for orphan_step in sorted(open_steps):
+            yield encoder.encode(StepFinishedEvent(stepName=orphan_step, sequence=next_seq()))
+        open_steps.clear()
+
+        if cancelled:
+            if worker_task is not None:
+                with suppress(Exception):
+                    await asyncio.wait_for(worker_task, timeout=2.0)
+            ma_existing = store.get_multi_agent_execution(execution_id)
+            existing_st = str(ma_existing["status"]) if ma_existing is not None else ""
+            if existing_st == ExecutionStatus.COMPLETED.value:
+                reconciled_st = ExecutionStatus.COMPLETED
+                reconciled_code = None
+                reconciled_msg = None
+                reconciled_http = 200
+            elif existing_st == ExecutionStatus.TIMED_OUT.value:
+                reconciled_st = ExecutionStatus.TIMED_OUT
+                reconciled_code = "TIMEOUT"
+                reconciled_msg = "Multi-agent execution timed out."
+                reconciled_http = 504
+            elif existing_st == ExecutionStatus.FAILED.value:
+                reconciled_st = ExecutionStatus.FAILED
+                reconciled_code = str(ma_existing.get("error_code") or "FAILED")
+                reconciled_msg = str(ma_existing.get("error_detail") or "Multi-agent execution failed.")
+                reconciled_http = 200
+            elif existing_st == ExecutionStatus.APPROVAL_PENDING.value:
+                reconciled_st = ExecutionStatus.APPROVAL_PENDING
+                reconciled_code = "APPROVAL_REQUIRED"
+                reconciled_msg = "Approval required."
+                reconciled_http = 409
+            else:
+                reconciled_st = ExecutionStatus.CANCELLED
+                reconciled_code = "CANCELLED"
+                reconciled_msg = "Multi-agent execution cancelled."
+                reconciled_http = 499
+            if reconciled_st == ExecutionStatus.CANCELLED:
+                yield encoder.encode(
+                    CustomEvent(
+                        name="archagenticrag.agent.cancelled",
+                        value={"executionId": execution_id, "reason": "cancelled"},
+                        sequence=next_seq(),
+                    )
+                )
+            terminal_emitted = True
+            _finish(
+                reconciled_st,
+                reconciled_http,
+                {
+                    "detail": reconciled_msg or "Multi-agent execution finished.",
+                    "code": reconciled_code,
+                    "execution_id": execution_id,
+                },
+                reconciled_code,
+                reconciled_msg,
+                False,
+            )
+            if reconciled_st == ExecutionStatus.COMPLETED:
+                yield encoder.encode(
+                    RunFinishedEvent(
+                        threadId=tid,
+                        runId=execution_id,
+                        result={"reconciled": True},
+                        sequence=next_seq(),
+                    )
+                )
+            else:
+                yield encoder.encode(
+                    RunErrorEvent(
+                        message=reconciled_msg or "Multi-agent execution cancelled.",
+                        code=reconciled_code or "CANCELLED",
+                        sequence=next_seq(),
+                    )
+                )
+            return
+
+        if failure_exc is not None:
+            is_to = isinstance(failure_exc, TimeoutError)
+            is_denied = isinstance(failure_exc, (AuthorizationDeniedError, UnauthorizedDelegationError))
+            is_not_found = isinstance(failure_exc, UnknownAgentError)
+            is_bad = isinstance(
+                failure_exc,
+                (
+                    CircularDelegationError,
+                    RecursiveDelegationError,
+                    InvalidDelegationError,
+                    BudgetExceededError,
+                ),
+            )
+            code = (
+                "TIMEOUT"
+                if is_to
+                else "UNAUTHORIZED_DELEGATION"
+                if is_denied
+                else "UNKNOWN_AGENT"
+                if is_not_found
+                else "INVALID_DELEGATION"
+                if is_bad
+                else "EXECUTION_ERROR"
+            )
+            http_status = 504 if is_to else (403 if is_denied else (404 if is_not_found else (400 if is_bad else 500)))
+            st = ExecutionStatus.TIMED_OUT if is_to else ExecutionStatus.FAILED
+            msg = "Multi-agent execution timed out." if is_to else sanitize_error_detail(failure_exc)
+            err_payload = {"detail": msg, "code": code, "execution_id": execution_id}
+            yield encoder.encode(StateSnapshotEvent(snapshot=err_payload, sequence=next_seq()))
+            terminal_emitted = True
+            _finish(st, http_status, err_payload, code, msg, is_to or http_status == 500)
+            yield encoder.encode(RunErrorEvent(message=msg, code=code, sequence=next_seq()))
+            return
+
+        if result_resp is None:
+            msg = "Multi-agent workflow ended without result."
+            err_payload = {"detail": msg, "code": "INCOMPLETE", "execution_id": execution_id}
+            terminal_emitted = True
+            _finish(ExecutionStatus.FAILED, 500, err_payload, "INCOMPLETE", msg, True)
+            yield encoder.encode(RunErrorEvent(message=msg, code="INCOMPLETE", sequence=next_seq()))
+            return
+
+        # Emit balanced tool call lifecycle events post-workflow from validated task results
+        # (only for tools that actually executed; approval-blocked tasks have tool_used=None).
+        for task_res in result_resp.tasks:
+            if task_res.tool_used:
+                tc_id = f"tc_{execution_id}_{task_res.task_id}"
+                yield encoder.encode(
+                    ToolCallStartEvent(
+                        toolCallId=tc_id,
+                        toolCallName=task_res.tool_used,
+                        parentMessageId=msg_id,
+                        sequence=next_seq(),
+                    )
+                )
+                yield encoder.encode(
+                    ToolCallArgsEvent(
+                        toolCallId=tc_id,
+                        delta=json.dumps({"task_id": task_res.task_id, "agent_id": task_res.agent_id}),
+                        sequence=next_seq(),
+                    )
+                )
+                yield encoder.encode(ToolCallEndEvent(toolCallId=tc_id, sequence=next_seq()))
+                tool_summary = (
+                    task_res.untrusted_output.summary
+                    if task_res.untrusted_output is not None
+                    else (task_res.error_detail or task_res.status.value)
+                )
+                yield encoder.encode(
+                    ToolCallResultEvent(
+                        messageId=f"{msg_id}_{task_res.task_id}",
+                        toolCallId=tc_id,
+                        content=redact_secrets(tool_summary, max_len=1200),
+                        sequence=next_seq(),
+                    )
+                )
+
+        snap = sanitize_snapshot_payload(result_resp.model_dump(mode="json"))
+
+        if result_resp.status == ExecutionStatus.APPROVAL_PENDING:
+            yield encoder.encode(StateSnapshotEvent(snapshot=snap, sequence=next_seq()))
+            terminal_emitted = True
+            _finish(
+                ExecutionStatus.APPROVAL_PENDING,
+                409,
+                snap,
+                "APPROVAL_REQUIRED",
+                result_resp.error or "Approval required.",
+                False,
+            )
+            yield encoder.encode(
+                RunErrorEvent(
+                    message=sanitize_error_detail(result_resp.error or "Approval required."),
+                    code="APPROVAL_REQUIRED",
+                    sequence=next_seq(),
+                )
+            )
+            return
+
+        if result_resp.status != ExecutionStatus.COMPLETED:
+            yield encoder.encode(StateSnapshotEvent(snapshot=snap, sequence=next_seq()))
+            terminal_emitted = True
+            is_to = result_resp.status == ExecutionStatus.TIMED_OUT
+            is_can = result_resp.status == ExecutionStatus.CANCELLED
+            code = "TIMEOUT" if is_to else ("CANCELLED" if is_can else "AGENT_FAILED")
+            err_msg = sanitize_error_detail(result_resp.error or f"Workflow ended in {result_resp.status.value}.")
+            _finish(
+                result_resp.status,
+                504 if is_to else (499 if is_can else 200),
+                snap,
+                code,
+                err_msg,
+                is_to,
+            )
+            yield encoder.encode(RunErrorEvent(message=err_msg, code=code, sequence=next_seq()))
+            return
+
+        if result_resp.answer:
+            text_started = True
+            yield encoder.encode(TextMessageStartEvent(messageId=msg_id, role="assistant", sequence=next_seq()))
+            for delta in _chunk_text_deltas(result_resp.answer):
+                if stop_event.is_set() or (is_disconnected is not None and await is_disconnected()):
+                    stop_event.set()
+                    text_started = False
+                    yield encoder.encode(TextMessageEndEvent(messageId=msg_id, sequence=next_seq()))
+                    terminal_emitted = True
+                    _finish(
+                        ExecutionStatus.CANCELLED,
+                        499,
+                        {"detail": "Cancelled during response delivery.", "code": "CANCELLED", "execution_id": execution_id},
+                        "CANCELLED",
+                        "Cancelled during response delivery.",
+                        False,
+                    )
+                    yield encoder.encode(
+                        RunErrorEvent(message="Cancelled during response delivery.", code="CANCELLED", sequence=next_seq())
+                    )
+                    return
+                yield encoder.encode(TextMessageContentEvent(messageId=msg_id, delta=delta, sequence=next_seq()))
+            text_started = False
+            yield encoder.encode(TextMessageEndEvent(messageId=msg_id, sequence=next_seq()))
+
+        yield encoder.encode(StateSnapshotEvent(snapshot=snap, sequence=next_seq()))
+        terminal_emitted = True
+        _finish(ExecutionStatus.COMPLETED, 200, snap, None, None, False)
+        yield encoder.encode(
+            RunFinishedEvent(
+                threadId=tid,
+                runId=execution_id,
+                result={
+                    "coordinatorAgentId": result_resp.coordinator_agent_id,
+                    "completedTasks": result_resp.completed_tasks,
+                    "totalLatencyMs": result_resp.total_latency_ms,
+                },
+                sequence=next_seq(),
+            )
+        )
+    except asyncio.CancelledError:
+        stop_event.set()
+        if text_started:
+            text_started = False
+            with suppress(Exception):
+                yield encoder.encode(TextMessageEndEvent(messageId=msg_id, sequence=next_seq()))
+        if not terminal_emitted:
+            terminal_emitted = True
+            with suppress(Exception):
+                yield encoder.encode(
+                    RunErrorEvent(message="Multi-agent execution cancelled.", code="CANCELLED", sequence=next_seq())
+                )
+        raise
+    finally:
+        stop_event.set()
+        if worker_task is not None:
+            with suppress(Exception):
+                await asyncio.wait_for(worker_task, timeout=2.0)
+        if not finalized:
+            ma_existing = store.get_multi_agent_execution(execution_id)
+            existing_st = str(ma_existing["status"]) if ma_existing is not None else ""
+            if existing_st == ExecutionStatus.COMPLETED.value:
+                reconciled_st = ExecutionStatus.COMPLETED
+                reconciled_code = None
+                reconciled_msg = None
+                reconciled_http = 200
+            elif existing_st == ExecutionStatus.TIMED_OUT.value:
+                reconciled_st = ExecutionStatus.TIMED_OUT
+                reconciled_code = "TIMEOUT"
+                reconciled_msg = "Multi-agent execution timed out."
+                reconciled_http = 504
+            elif existing_st == ExecutionStatus.FAILED.value:
+                reconciled_st = ExecutionStatus.FAILED
+                reconciled_code = str(ma_existing.get("error_code") or "FAILED")
+                reconciled_msg = str(ma_existing.get("error_detail") or "Multi-agent execution failed.")
+                reconciled_http = 200
+            elif existing_st == ExecutionStatus.APPROVAL_PENDING.value:
+                reconciled_st = ExecutionStatus.APPROVAL_PENDING
+                reconciled_code = "APPROVAL_REQUIRED"
+                reconciled_msg = "Approval required."
+                reconciled_http = 409
+            else:
+                reconciled_st = ExecutionStatus.CANCELLED
+                reconciled_code = "CANCELLED"
+                reconciled_msg = "Multi-agent execution cancelled."
+                reconciled_http = 499
+            _finish(
+                reconciled_st,
+                reconciled_http,
+                {
+                    "detail": reconciled_msg or "Multi-agent execution finished.",
+                    "code": reconciled_code,
+                    "execution_id": execution_id,
+                },
+                reconciled_code,
+                reconciled_msg,
                 False,
             )

@@ -92,7 +92,7 @@ _ROLE_POLICIES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"corpus.read_docs", "retrieval.search"}),
     ),
     "executor": (
-        frozenset({"corpus:read", "retrieval:read", "graph:build", "playground:run"}),
+        frozenset({"corpus:read", "retrieval:read", "graph:build", "playground:run", "agent:delegate"}),
         frozenset({"corpus.read_docs", "retrieval.search"}),
     ),
     "operator": (
@@ -104,6 +104,7 @@ _ROLE_POLICIES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "graph:write",
                 "cache:write",
                 "playground:run",
+                "agent:delegate",
             }
         ),
         frozenset(
@@ -247,7 +248,7 @@ def _handle_corpus_read(args: CorpusReadInput, _ctx: ExecutionContext) -> Corpus
 class RetrievalSearchInput(_StrictToolModel):
     query: str = Field(min_length=1, max_length=1000)
     top_k: int = Field(default=4, ge=1, le=12)
-    corpus_mode: Literal["demo_peps", "custom"] = "demo_peps"
+    corpus_mode: Literal["demo_peps", "all_peps", "custom"] = "demo_peps"
     document_text: str | None = Field(default=None, max_length=100_000)
 
 

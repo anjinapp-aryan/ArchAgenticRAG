@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "r
 import { AlertTriangle, Box, Layers, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
-import type { GraphPayload, StrategyId, StrategyMeta, TraceEvent } from "../types";
+import type { GraphPayload, StrategyMeta, TraceEvent } from "../types";
 import type {
   AdvancedPlanConfig,
   AgenticPlanConfig,
@@ -16,6 +16,7 @@ import type {
   PlaybackOutcome,
   PlaybackSpeed,
   RendererMode,
+  VisualizationArchitectureId,
 } from "../visualization/types";
 import {
   buildPlaybackTimeline,
@@ -52,7 +53,7 @@ const Scene3DViewport = dynamic(
 );
 
 interface ArchitectureRendererProps {
-  strategy: StrategyId;
+  strategy: VisualizationArchitectureId;
   strategyMeta?: StrategyMeta;
   trace?: TraceEvent[];
   isRunning?: boolean;
@@ -164,7 +165,8 @@ export function ArchitectureRenderer({
     strategy === "advanced" ||
     strategy === "modular" ||
     strategy === "graph" ||
-    strategy === "agentic";
+    strategy === "agentic" ||
+    strategy === "multi_agent";
 
   const playbackTimeline = useMemo(
     () =>
