@@ -1,5 +1,9 @@
 import type { GraphPayload, StrategyId, TraceEvent, TraceStatus } from "../types";
 
+export type MultiAgentArchitectureId = "multi_agent";
+
+export type VisualizationArchitectureId = StrategyId | MultiAgentArchitectureId;
+
 export type RendererMode = "2d" | "3d";
 
 export type ExecutionSource = "static" | "demo" | "real";
@@ -109,7 +113,7 @@ export interface ArchitectureEdge {
 }
 
 export interface ArchitectureMetadata {
-  id: StrategyId;
+  id: VisualizationArchitectureId;
   name: string;
   tagline: string;
   description: string;
@@ -265,7 +269,7 @@ export interface GraphFilterState {
 }
 
 export interface VisualizationPlan {
-  architectureId: StrategyId;
+  architectureId: VisualizationArchitectureId;
   metadata: ArchitectureMetadata;
   canvas2d: {
     width: number;
@@ -280,7 +284,8 @@ export interface VisualizationPlan {
     | "advanced-3d"
     | "modular-3d"
     | "graph-3d"
-    | "agentic-3d";
+    | "agentic-3d"
+    | "multi-agent-3d";
   executionSource?: ExecutionSource;
   advancedConfig?: AdvancedPlanConfig;
   modularConfig?: ModularPlanConfig;
@@ -292,7 +297,7 @@ export interface VisualizationState {
   rendererMode: RendererMode;
   executionSource: ExecutionSource;
   demoStepIndex: number;
-  architectureId: StrategyId;
+  architectureId: VisualizationArchitectureId;
   executionId: string | null;
   isRunning: boolean;
   events: ExecutionEvent[];
@@ -306,7 +311,7 @@ export interface VisualizationState {
   graphFilters: GraphFilterState;
   webglError: string | null;
   /** Decoupled per-architecture 3D camera state preserved across 2D <-> 3D switches. */
-  cameraStates: Partial<Record<StrategyId, CameraPreset>>;
+  cameraStates: Partial<Record<VisualizationArchitectureId, CameraPreset>>;
 }
 
 export interface ModularPlanConfig {

@@ -51,7 +51,12 @@ import {
 } from "../helpers";
 import { useVisualizationStore } from "@/app/stores/playground/visualization-store";
 import type { AgenticPlanConfig, PlaybackOutcome } from "../visualization/types";
-import { buildExecutionId, toMetricsSnapshot } from "../visualization/plans";
+import {
+  buildExecutionId,
+  multiAgentRunToTraceEvents,
+  toMetricsSnapshot,
+  type MultiAgentRunViewResponse,
+} from "../visualization/plans";
 import { AgentTracePanel } from "./agent-trace-panel";
 import { ArchitectureRenderer } from "./architecture-renderer";
 import { ComparisonView } from "./comparison-view";
@@ -98,7 +103,7 @@ export function PlaygroundWorkspace() {
   const [metaError, setMetaError] = useState<string | null>(null);
 
   // Core shared settings (kept identical in comparison mode)
-  const [mode, setMode] = useState<"single" | "compare" | "learn">("single");
+  const [mode, setMode] = useState<"single" | "compare" | "learn" | "multi_agent">("single");
   const [strategy, setStrategy] = useState<StrategyId>("naive");
   const [compareSelection, setCompareSelection] = useState<StrategyId[]>([
     "naive",
@@ -149,6 +154,9 @@ export function PlaygroundWorkspace() {
   const [isIndexingGraph, setIsIndexingGraph] = useState<boolean>(false);
   const [result, setResult] = useState<PlaygroundResponse | null>(null);
   const [compareResult, setCompareResult] = useState<CompareResponse | null>(null);
+  const [multiAgentResult, setMultiAgentResult] = useState<MultiAgentRunViewResponse | null>(null);
+  const [multiAgentFailurePolicy, setMultiAgentFailurePolicy] = useState<"fail_fast" | "continue_independent">("fail_fast");
+  const [multiAgentMaxParallel, setMultiAgentMaxParallel] = useState<number>(2);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
 
@@ -180,12 +188,40 @@ export function PlaygroundWorkspace() {
     return null;
   }, [isRunning, errorMessage, activeResult]);
 
+  const multiAgentTrace = useMemo(
+    () => multiAgentRunToTraceEvents(multiAgentResult),
+    [multiAgentResult]
+  );
+
   // Keep shared visualization store synchronized from the single execution owner.
   useEffect(() => {
-    setVizArchitectureId(strategy);
-  }, [strategy, setVizArchitectureId]);
+    setVizArchitectureId(mode === "multi_agent" ? "multi_agent" : strategy);
+  }, [mode, strategy, setVizArchitectureId]);
 
   useEffect(() => {
+    if (mode === "multi_agent") {
+      const maOutcome: PlaybackOutcome | null = isRunning
+        ? null
+        : multiAgentResult?.status === "COMPLETED"
+        ? "completed"
+        : multiAgentResult?.status === "CANCELLED"
+        ? "cancelled"
+        : multiAgentResult?.status === "APPROVAL_PENDING"
+        ? null
+        : multiAgentResult || errorMessage
+        ? "failed"
+        : null;
+      syncVizExecution({
+        architectureId: "multi_agent",
+        executionId: multiAgentResult?.execution_id ?? null,
+        isRunning,
+        events: multiAgentTrace,
+        metrics: null,
+        graphPayload: null,
+        executionOutcome: maOutcome,
+      });
+      return;
+    }
     const singleRunning = mode === "single" ? isRunning : false;
     const syncedOutcome: PlaybackOutcome | null = singleRunning
       ? null
@@ -205,7 +241,17 @@ export function PlaygroundWorkspace() {
       graphPayload: activeResult?.graph ?? null,
       executionOutcome: syncedOutcome,
     });
-  }, [strategy, activeResult, isRunning, mode, executionOutcome, syncVizExecution]);
+  }, [
+    strategy,
+    activeResult,
+    multiAgentResult,
+    multiAgentTrace,
+    isRunning,
+    mode,
+    executionOutcome,
+    errorMessage,
+    syncVizExecution,
+  ]);
 
   const configuredProviders = useMemo(
     () => (meta?.providers || []).filter((p) => p.configured),
@@ -286,10 +332,10 @@ export function PlaygroundWorkspace() {
           else setQuery(data.demo_questions[0].question);
         }
       })
-      .catch((err) => {
+      .catch(() => {
         if (!active) return;
         setMetaError(
-          `Playground API not reachable at port 8000. Start it with: .venv/Scripts/uvicorn archagenticrag.playground.server:app --port 8000 (${String(err)})`
+          "Playground backend is unavailable or waking up (hosted free-tier cold starts can take up to 60s). Static and Demo visualization modes remain available."
         );
       });
     return () => {
@@ -510,6 +556,82 @@ export function PlaygroundWorkspace() {
     }
   };
 
+  const handleRunMultiAgent = async () => {
+    if (!query.trim()) {
+      toast.error("Please enter a question.");
+      return;
+    }
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+    setIsRunning(true);
+    setErrorMessage(null);
+    setMultiAgentResult(null);
+    try {
+      const maCorpus = corpusMode === "qdrant" ? "demo_peps" : corpusMode;
+      const res = await fetch("/api/playground/agents/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: query.trim(),
+          corpus_mode: maCorpus,
+          document_text: maCorpus === "custom" ? customText : null,
+          top_k: Number(topK),
+          failure_policy: multiAgentFailurePolicy,
+          budget: {
+            max_agents: 5,
+            max_depth: 2,
+            max_parallel_agents: Number(multiAgentMaxParallel),
+            max_duration_s: Number(timeoutS),
+            max_tool_calls: 8,
+            max_retries: 1,
+          },
+        }),
+        signal: controller.signal,
+      });
+      const rawText = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error(`Unexpected response from server (HTTP ${res.status})`);
+      }
+      const isApprovalPending409 =
+        res.status === 409 &&
+        data?.status === "APPROVAL_PENDING" &&
+        Array.isArray(data?.completed_tasks);
+      if (!res.ok && !isApprovalPending409) {
+        throw new Error(formatApiErrorDetail(data?.detail, res.status));
+      }
+      if (activeAbortRef.current !== controller) return;
+      const typed = data as unknown as MultiAgentRunViewResponse;
+      setMultiAgentResult(typed);
+      if (typed.status === "COMPLETED") {
+        toast.success(`Multi-Agent Coordinator complete`, {
+          description: `${typed.completed_tasks.length} tasks · ${typed.total_latency_ms} ms`,
+        });
+      } else {
+        toast.info(`Multi-Agent ended: ${typed.status}`, {
+          description: typed.error || `Completed=${typed.completed_tasks.length}`,
+        });
+      }
+    } catch (err) {
+      if (activeAbortRef.current !== controller) return;
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setErrorMessage("Execution cancelled by user.");
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        setErrorMessage(msg);
+        toast.error("Multi-Agent run failed", { description: msg });
+      }
+    } finally {
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+        setIsRunning(false);
+      }
+    }
+  };
+
   const toggleCompareStrategy = (id: StrategyId) => {
     setCompareSelection((prev) =>
       prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]
@@ -560,6 +682,14 @@ export function PlaygroundWorkspace() {
               <BookOpen className="mr-1.5 h-3.5 w-3.5" />
               Learn Architectures
             </Button>
+            <Button
+              variant={mode === "multi_agent" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setMode("multi_agent")}
+            >
+              <Network className="mr-1.5 h-3.5 w-3.5" />
+              Multi-Agent (P12)
+            </Button>
           </div>
         </div>
         {metaError && (
@@ -569,6 +699,137 @@ export function PlaygroundWorkspace() {
           </div>
         )}
       </div>
+
+      {mode === "multi_agent" && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ShieldCheck className="h-4 w-4 text-primary" />
+                Phase 12 Bounded Multi-Agent Coordination
+              </CardTitle>
+              <CardDescription>
+                Server-authorized Coordinator delegating bounded tasks (max_depth=2, max_agents=5) with strict child capability intersection, untrusted output isolation, and versioned SQLite ownership.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-col gap-3 md:flex-row">
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Enter a multi-agent question..."
+                  className="flex-1"
+                />
+                <Select
+                  value={multiAgentFailurePolicy}
+                  onValueChange={(v) => setMultiAgentFailurePolicy(v as "fail_fast" | "continue_independent")}
+                >
+                  <SelectTrigger className="w-[195px]">
+                    <SelectValue placeholder="Failure policy" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="fail_fast">Policy: fail_fast</SelectItem>
+                    <SelectItem value="continue_independent">Policy: continue_independent</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={String(multiAgentMaxParallel)}
+                  onValueChange={(v) => setMultiAgentMaxParallel(Number(v))}
+                >
+                  <SelectTrigger className="w-[165px]">
+                    <SelectValue placeholder="Parallel cap" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1">Parallel max: 1</SelectItem>
+                    <SelectItem value="2">Parallel max: 2</SelectItem>
+                    <SelectItem value="3">Parallel max: 3</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button onClick={handleRunMultiAgent} disabled={isRunning}>
+                  {isRunning ? (
+                    <>
+                      <RotateCw className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      Coordinating...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="mr-1.5 h-3.5 w-3.5" />
+                      Run Multi-Agent
+                    </>
+                  )}
+                </Button>
+              </div>
+              {errorMessage && (
+                <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300">
+                  {errorMessage}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <ArchitectureRenderer
+            strategy="multi_agent"
+            trace={multiAgentTrace}
+            isRunning={isRunning}
+            executionError={errorMessage ?? multiAgentResult?.error ?? null}
+            query={query}
+          />
+
+          {multiAgentResult && (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">
+                  Execution {multiAgentResult.execution_id} · Status: {multiAgentResult.status} (v{multiAgentResult.ownership?.version ?? 1})
+                </CardTitle>
+                <CardDescription>
+                  Coordinator {multiAgentResult.coordinator_agent_id} · {multiAgentResult.completed_tasks.length} completed, {multiAgentResult.failed_tasks.length} failed, {multiAgentResult.cancelled_tasks.length} cancelled
+                  {multiAgentResult.partial_completion ? " · Partial Completion" : ""}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="rounded-lg border bg-muted/30 p-3 text-sm">
+                  {multiAgentResult.answer || multiAgentResult.error}
+                </div>
+                {multiAgentResult.waiting_approval_tasks && multiAgentResult.waiting_approval_tasks.length > 0 && (
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 space-y-1">
+                    <div className="font-semibold">Awaiting Bound Human Approval</div>
+                    <div>
+                      Parent Execution: <code className="font-mono">{multiAgentResult.execution_id}</code>
+                    </div>
+                    {multiAgentResult.waiting_approval_tasks.map((w, idx) => (
+                      <div key={String(w.task_id ?? idx)} className="font-mono text-[11px]">
+                        task={String(w.task_id ?? "")} · child_exec={String(w.child_execution_id ?? "")} · approval_id={String((w.approval as Record<string, unknown> | undefined)?.approval_id ?? "pending")}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                  {multiAgentResult.tasks.map((t) => (
+                    <div key={t.task_id} className="rounded-lg border p-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between font-semibold">
+                        <span>{t.task_id} ({t.agent_type})</span>
+                        <span className="font-mono text-[10px]">{t.status} · d={t.depth}</span>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground font-mono">
+                        agent_id={t.agent_id} {t.parent_task_id ? `parent=${t.parent_task_id}` : "root"}
+                        {t.tool_used ? ` · tool=${t.tool_used}` : ""}
+                      </div>
+                      {t.status === "WAITING_FOR_APPROVAL" && (
+                        <div className="rounded bg-amber-500/10 px-2 py-1 font-mono text-[11px] text-amber-700 dark:text-amber-300">
+                          child_exec={t.child_execution_id ?? `${multiAgentResult.execution_id}::${t.task_id}`} · approval_id={String(t.approval_required?.approval_id ?? "")}
+                        </div>
+                      )}
+                      <p className="text-muted-foreground">
+                        {t.untrusted_output?.summary || t.error_detail || "No output"}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
 
       {mode === "learn" && (
         <EducationPanel
@@ -580,7 +841,7 @@ export function PlaygroundWorkspace() {
         />
       )}
 
-      {mode !== "learn" && (
+      {mode !== "learn" && mode !== "multi_agent" && (
       <>
       {/* Strategy Selector Cards (Single Mode) or Checkboxes (Compare Mode) */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">

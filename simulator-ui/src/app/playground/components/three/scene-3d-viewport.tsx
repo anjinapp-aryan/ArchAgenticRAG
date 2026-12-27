@@ -44,6 +44,7 @@ import {
   buildAgenticDemoSteps,
   buildGraphDemoSteps,
   buildModularDemoSteps,
+  buildMultiAgentDemoSteps,
   colorForGraphEntityType,
   computeDefaultCameraPreset,
   computeDeterministicGraphLayout3d,
@@ -62,6 +63,7 @@ import {
   MODULAR_BAY_LABELS,
   MODULAR_MODULE_COLORS,
   MODULAR_RAG_CAMERA_PRESETS,
+  MULTI_AGENT_CAMERA_PRESETS,
   NAIVE_RAG_CAMERA_PRESETS,
   NAIVE_RAG_DEMO_STEPS,
   normalizeAgenticConfig,
@@ -82,13 +84,15 @@ type AdvancedCameraPresetKey = keyof typeof ADVANCED_RAG_CAMERA_PRESETS;
 type ModularCameraPresetKey = keyof typeof MODULAR_RAG_CAMERA_PRESETS;
 type GraphCameraPresetKey = keyof typeof GRAPH_RAG_CAMERA_PRESETS;
 type AgenticCameraPresetKey = keyof typeof AGENTIC_RAG_CAMERA_PRESETS;
+type MultiAgentCameraPresetKey = keyof typeof MULTI_AGENT_CAMERA_PRESETS;
 type ModularModuleGroupKey = keyof typeof MODULAR_BAY_LABELS;
 type CameraPresetKey =
   | NaiveCameraPresetKey
   | AdvancedCameraPresetKey
   | ModularCameraPresetKey
   | GraphCameraPresetKey
-  | AgenticCameraPresetKey;
+  | AgenticCameraPresetKey
+  | MultiAgentCameraPresetKey;
 
 const MODULAR_COMPAT_WARNING_NODE_IDS = new Set([
   "query_transform",
@@ -230,6 +234,18 @@ const AGENTIC_CAMERA_PRESET_ITEMS: {
   { key: "strategy", label: "Strategy Hub", ariaLabel: "Focus fixed strategy action hub" },
   { key: "guardrails", label: "Guardrails", ariaLabel: "Focus loop guard and final generation" },
   { key: "direct", label: "Direct Path", ariaLabel: "Focus direct answer shortcut" },
+];
+
+const MULTI_AGENT_CAMERA_PRESET_ITEMS: {
+  key: MultiAgentCameraPresetKey;
+  label: string;
+  ariaLabel: string;
+}[] = [
+  { key: "full", label: "Full Coordinator", ariaLabel: "Focus full Multi-Agent Coordinator topology" },
+  { key: "coordinator", label: "Coordinator", ariaLabel: "Focus root Coordinator and Planner" },
+  { key: "workers", label: "Specialists", ariaLabel: "Focus delegated child specialists" },
+  { key: "approval", label: "Approval Gate", ariaLabel: "Focus runtime approval and tool boundary" },
+  { key: "aggregation", label: "Aggregator", ariaLabel: "Focus verifier and versioned result aggregation" },
 ];
 
 const AGENTIC_ROUTER_NODE_IDS = new Set([
@@ -400,8 +416,9 @@ export function Scene3DViewport({
   const isModular3d = plan.source === "modular-3d";
   const isGraph3d = plan.source === "graph-3d";
   const isAgentic3d = plan.source === "agentic-3d";
+  const isMultiAgent3d = plan.source === "multi-agent-3d";
   const isDemoCapable =
-    isNaive3d || isAdvanced3d || isModular3d || isGraph3d || isAgentic3d;
+    isNaive3d || isAdvanced3d || isModular3d || isGraph3d || isAgentic3d || isMultiAgent3d;
   const advancedRerankerEnabled = plan.advancedConfig?.useReranker ?? true;
   const normalizedModularConfig = useMemo(
     () => (isModular3d ? normalizeModularConfig(plan.modularConfig) : null),
@@ -446,8 +463,10 @@ export function Scene3DViewport({
         ? GRAPH_RAG_CAMERA_PRESETS.full
         : isAgentic3d
         ? AGENTIC_RAG_CAMERA_PRESETS.full
+        : isMultiAgent3d
+        ? MULTI_AGENT_CAMERA_PRESETS.full
         : computeDefaultCameraPreset(plan.nodes),
-    [isNaive3d, isAdvanced3d, isModular3d, isGraph3d, isAgentic3d, plan.nodes]
+    [isNaive3d, isAdvanced3d, isModular3d, isGraph3d, isAgentic3d, isMultiAgent3d, plan.nodes]
   );
 
   const [webglStatus, setWebglStatus] = useState<{
@@ -471,6 +490,8 @@ export function Scene3DViewport({
         ? GRAPH_RAG_CAMERA_PRESETS.full
         : isAgentic3d
         ? AGENTIC_RAG_CAMERA_PRESETS.full
+        : isMultiAgent3d
+        ? MULTI_AGENT_CAMERA_PRESETS.full
         : computeDefaultCameraPreset(plan.nodes)
   );
 
@@ -487,7 +508,7 @@ export function Scene3DViewport({
     setActivePresetKey(isDemoCapable ? (savedCameraPreset ? null : "full") : null);
     // Only reset preset pill highlight when switching architecture topology.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan.architectureId, isNaive3d, isAdvanced3d, isModular3d, isGraph3d, isAgentic3d]);
+  }, [plan.architectureId, isNaive3d, isAdvanced3d, isModular3d, isGraph3d, isAgentic3d, isMultiAgent3d]);
 
   // Capture initial preset cleanly per architecture without re-reading on drag-end.
   const initialCameraPreset = useMemo(
@@ -528,6 +549,7 @@ export function Scene3DViewport({
   );
 
   const demoSteps = useMemo(() => {
+    if (isMultiAgent3d) return buildMultiAgentDemoSteps();
     if (isAgentic3d) return buildAgenticDemoSteps(plan.agenticConfig);
     if (isGraph3d) return buildGraphDemoSteps(plan.graphConfig);
     if (isModular3d) return buildModularDemoSteps(plan.modularConfig);
@@ -535,6 +557,7 @@ export function Scene3DViewport({
     if (isNaive3d) return NAIVE_RAG_DEMO_STEPS;
     return [];
   }, [
+    isMultiAgent3d,
     isAgentic3d,
     isGraph3d,
     isModular3d,
@@ -789,7 +812,9 @@ export function Scene3DViewport({
   }, []);
 
   const handleApplyCameraPreset = (key: CameraPresetKey) => {
-    const preset = isAgentic3d
+    const preset = isMultiAgent3d
+      ? MULTI_AGENT_CAMERA_PRESETS[key as MultiAgentCameraPresetKey]
+      : isAgentic3d
       ? AGENTIC_RAG_CAMERA_PRESETS[key as AgenticCameraPresetKey]
       : isGraph3d
       ? GRAPH_RAG_CAMERA_PRESETS[key as GraphCameraPresetKey]
@@ -1346,6 +1371,30 @@ export function Scene3DViewport({
                   className="inline-flex flex-wrap items-center gap-1 rounded-md border border-slate-800 bg-slate-900/70 p-0.5"
                 >
                   {AGENTIC_CAMERA_PRESET_ITEMS.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      aria-pressed={activePresetKey === item.key}
+                      aria-label={item.ariaLabel}
+                      onClick={() => handleApplyCameraPreset(item.key)}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                        activePresetKey === item.key
+                          ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-inset ring-cyan-500/40"
+                          : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {isMultiAgent3d && (
+                <div
+                  role="group"
+                  aria-label="Multi-Agent Coordinator camera focus presets"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-md border border-slate-800 bg-slate-900/70 p-0.5"
+                >
+                  {MULTI_AGENT_CAMERA_PRESET_ITEMS.map((item) => (
                     <button
                       key={item.key}
                       type="button"

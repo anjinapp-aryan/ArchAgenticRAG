@@ -1,25 +1,13 @@
-import { NextResponse } from "next/server";
-import { getSimulatorApiUrl } from "@/lib/llm";
-import {
-  upstreamErrorDetail,
-  upstreamErrorStatus,
-} from "@/app/playground/helpers";
+import { proxyBackendResponse } from "@/lib/bff-security";
 
-export async function GET() {
-  try {
-    const upstream = await fetch(getSimulatorApiUrl("/api/playground/graph/status"), {
-      cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
-    });
-    const text = await upstream.text();
-    return new NextResponse(text, {
-      status: upstream.status,
-      headers: { "Content-Type": upstream.headers.get("content-type") || "application/json" },
-    });
-  } catch (err) {
-    return NextResponse.json(
-      { detail: upstreamErrorDetail(err, "Playground API") },
-      { status: upstreamErrorStatus(err) }
-    );
-  }
+export const dynamic = "force-dynamic";
+export const maxDuration = 90;
+
+export async function GET(req: Request) {
+  return proxyBackendResponse(
+    "/api/playground/graph/status",
+    { method: "GET", reqSignal: req.signal },
+    65_000,
+    "Playground API"
+  );
 }

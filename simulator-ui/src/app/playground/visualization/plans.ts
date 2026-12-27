@@ -19,6 +19,7 @@ import type {
   NodeCategory,
   RendererMode,
   Vec3,
+  VisualizationArchitectureId,
   VisualizationPlan,
   WebGLSupportResult,
 } from "./types";
@@ -62,9 +63,19 @@ import {
   buildAgenticRag3dEdges,
   buildAgenticRag3dNodes,
 } from "./agentic-rag-3d";
+import {
+  MULTI_AGENT_2D_LAYOUT,
+  MULTI_AGENT_2D_TO_3D_EDGE_MAP,
+  MULTI_AGENT_2D_TO_3D_NODE_MAP,
+  MULTI_AGENT_3D_EDGES,
+  MULTI_AGENT_3D_NODES,
+  MULTI_AGENT_3D_TO_2D_EDGE_MAP,
+  MULTI_AGENT_3D_TO_2D_NODE_MAP,
+} from "./multi-agent-3d";
 
 export * from "./graph-rag-3d";
 export * from "./agentic-rag-3d";
+export * from "./multi-agent-3d";
 
 export {
   NAIVE_2D_TO_3D_EDGE_MAP,
@@ -664,7 +675,7 @@ export interface BuildPlanOptions {
 }
 
 export function buildVisualizationPlan(
-  strategy: StrategyId,
+  strategy: VisualizationArchitectureId,
   options: BuildPlanOptions = {}
 ): VisualizationPlan {
   const {
@@ -678,6 +689,106 @@ export function buildVisualizationPlan(
     agenticConfig,
     activeStepIndex = null,
   } = options;
+
+  if (strategy === "multi_agent") {
+    const maMetadata = {
+      id: "multi_agent" as const,
+      name: meta?.name ?? "Multi-Agent Coordinator (Phase 12)",
+      tagline: meta?.tagline ?? "LangGraph Bounded Coordinator -> Registered Specialists",
+      description:
+        meta?.description ??
+        "Controlled multi-agent delegation across server-authorized specialist identities, dependency DAGs, runtime tool approvals, and versioned SQLite state.",
+      whenToUse:
+        meta?.when_to_use ??
+        "Multi-step workflows combining planning, bounded parallel retrieval/graph analysis, controlled tools, and untrusted output verification.",
+      steps: meta?.steps ?? [
+        "Coordinator Plan",
+        "Bounded Delegation",
+        "Parallel Specialist Wave",
+        "Approval Gate",
+        "Verifier & Aggregation",
+      ],
+      usesExistingModules: meta?.uses_existing_modules ?? [
+        "langgraph.graph.StateGraph",
+        "archagenticrag.playground.multi_agent",
+        "archagenticrag.playground.authorization",
+        "archagenticrag.playground.agui",
+      ],
+      isSample3dTopology: false,
+      sampleNote:
+        executionSource === "demo"
+          ? "Demo / simulated Phase 12 multi-agent flow only — no backend execution performed."
+          : executionSource === "real"
+          ? "Status badges reflect real POST /api/playground/agents/run delegation & approval records."
+          : "Static Phase 12 bounded Multi-Agent architecture (no privilege escalation, cycle/depth caps, bound approvals).",
+    };
+    if (rendererMode === "3d") {
+      const statusMap = deriveNodeStatuses(MULTI_AGENT_3D_NODES, trace, activeStepIndex);
+      return {
+        architectureId: "multi_agent",
+        metadata: maMetadata,
+        canvas2d: {
+          width: MULTI_AGENT_2D_LAYOUT.width,
+          height: MULTI_AGENT_2D_LAYOUT.height,
+        },
+        nodes: MULTI_AGENT_3D_NODES.map((node) => ({
+          ...node,
+          status: executionSource === "real" ? statusMap[node.id] : undefined,
+        })),
+        edges: MULTI_AGENT_3D_EDGES.map((edge) => ({ ...edge })),
+        source: "multi-agent-3d",
+        executionSource,
+      };
+    }
+    const maNodes2d: ArchitectureNode[] = MULTI_AGENT_2D_LAYOUT.nodes.map((node) => {
+      const w = node.w ?? 145;
+      const h = node.h ?? 56;
+      return {
+        id: node.id,
+        label: node.label,
+        sublabel: node.sublabel,
+        category: node.category,
+        description: node.description,
+        position2d: { x: node.x, y: node.y, w, h },
+        position3d: project2dTo3d(
+          node.x,
+          node.y,
+          w,
+          h,
+          MULTI_AGENT_2D_LAYOUT.width,
+          MULTI_AGENT_2D_LAYOUT.height
+        ),
+        matchSteps: node.matchSteps,
+        mappedNodeId: MULTI_AGENT_2D_TO_3D_NODE_MAP[node.id],
+      };
+    });
+    const statusMap2d = deriveNodeStatuses(maNodes2d, trace, activeStepIndex);
+    const maEdges2d: ArchitectureEdge[] = MULTI_AGENT_2D_LAYOUT.edges.map((edge, idx) => ({
+      id: `${edge.from}->${edge.to}:${idx}`,
+      source: edge.from,
+      target: edge.to,
+      label: edge.label,
+      dashed: edge.dashed,
+      curveY: edge.curveY,
+      directional: true,
+      kind: edge.kind ?? "primary",
+    }));
+    return {
+      architectureId: "multi_agent",
+      metadata: maMetadata,
+      canvas2d: {
+        width: MULTI_AGENT_2D_LAYOUT.width,
+        height: MULTI_AGENT_2D_LAYOUT.height,
+      },
+      nodes: maNodes2d.map((node) => ({
+        ...node,
+        status: executionSource === "real" ? statusMap2d[node.id] : undefined,
+      })),
+      edges: maEdges2d,
+      source: "playground-layout",
+      executionSource,
+    };
+  }
 
   const raw = ARCHITECTURE_LAYOUTS_2D[strategy];
 
@@ -983,6 +1094,15 @@ export function resolveSelectedNodeId(
       return targetId;
     }
   }
+  if (plan.architectureId === "multi_agent") {
+    const is3dMa = plan.source === "multi-agent-3d";
+    const targetId = is3dMa
+      ? MULTI_AGENT_2D_TO_3D_NODE_MAP[selectedNodeId]
+      : MULTI_AGENT_3D_TO_2D_NODE_MAP[selectedNodeId];
+    if (targetId && plan.nodes.some((n) => n.id === targetId)) {
+      return targetId;
+    }
+  }
   return null;
 }
 
@@ -1040,6 +1160,15 @@ export function resolveSelectedEdgeId(
     const targetId = is3dAgentic
       ? AGENTIC_2D_TO_3D_EDGE_MAP[selectedEdgeId]
       : AGENTIC_3D_TO_2D_EDGE_MAP[selectedEdgeId];
+    if (targetId && plan.edges.some((e) => e.id === targetId)) {
+      return targetId;
+    }
+  }
+  if (plan.architectureId === "multi_agent") {
+    const is3dMa = plan.source === "multi-agent-3d";
+    const targetId = is3dMa
+      ? MULTI_AGENT_2D_TO_3D_EDGE_MAP[selectedEdgeId]
+      : MULTI_AGENT_3D_TO_2D_EDGE_MAP[selectedEdgeId];
     if (targetId && plan.edges.some((e) => e.id === targetId)) {
       return targetId;
     }

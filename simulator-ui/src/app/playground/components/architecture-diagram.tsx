@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo } from "react";
-import type { StrategyId, TraceEvent, TraceStatus } from "../types";
+import type { TraceEvent, TraceStatus } from "../types";
 import type {
   ExecutionSource,
   ModularPlanConfig,
+  VisualizationArchitectureId,
   VisualizationPlan,
 } from "../visualization/types";
 import {
@@ -60,7 +61,7 @@ export function ArchitectureDiagram({
   onSelectEdge,
   onHoverNode,
 }: {
-  strategy: StrategyId;
+  strategy: VisualizationArchitectureId;
   trace?: TraceEvent[];
   isRunning?: boolean;
   modularConfig?: ModularDiagramConfig;

@@ -1,4 +1,4 @@
-import type { StrategyId, TraceEvent, TraceStatus } from "../types";
+import type { TraceEvent, TraceStatus } from "../types";
 import type {
   AdvancedPlanConfig,
   AgenticPlanConfig,
@@ -12,6 +12,7 @@ import type {
   PlaybackSpeed,
   PlaybackStatus,
   RendererMode,
+  VisualizationArchitectureId,
   VisualizationPlan,
 } from "./types";
 import {
@@ -19,6 +20,7 @@ import {
   buildAgenticDemoSteps,
   buildGraphDemoSteps,
   buildModularDemoSteps,
+  buildMultiAgentDemoSteps,
   buildVisualizationPlan,
   deriveNodeStatuses,
   getActiveNodeIdsForStep,
@@ -103,7 +105,7 @@ export interface NormalizedPlaybackEvent {
   sequenceNumber: number;
   timestamp: string | null;
   eventType: string;
-  architecture: StrategyId;
+  architecture: VisualizationArchitectureId;
   sourceMode: ExecutionSource;
   activeNodeIds: string[];
   activeEdgeIds: string[];
@@ -128,7 +130,7 @@ export interface NormalizedPlaybackEvent {
 }
 
 export interface PlaybackTimeline {
-  architecture: StrategyId;
+  architecture: VisualizationArchitectureId;
   rendererMode: RendererMode;
   sourceMode: ExecutionSource;
   executionId: string | null;
@@ -137,7 +139,7 @@ export interface PlaybackTimeline {
 }
 
 export interface BuildPlaybackTimelineOptions {
-  architecture: StrategyId;
+  architecture: VisualizationArchitectureId;
   rendererMode: RendererMode;
   executionSource: ExecutionSource;
   executionId?: string | null;
@@ -181,6 +183,14 @@ const STEP_LABELS: Record<string, string> = {
   budget_guard: "Guardrail Check",
   generate: "Generate Answer",
   error: "Execution Error",
+  "agent.selected": "Coordinator Selected",
+  planner_agent: "Planner Agent",
+  retriever_agent: "Retriever Specialist",
+  graph_agent: "Graph Specialist",
+  tool_operator_agent: "Tool Operator",
+  verifier_agent: "Verifier Specialist",
+  "agent.waiting_approval": "Approval Gate",
+  "agent.aggregated": "Result Aggregator",
 };
 
 const SENSITIVE_KEY_SNAKE_RE =
@@ -380,14 +390,14 @@ function getMatchingNodeIdsForStep(
 }
 
 interface RealRunContext {
-  architecture: StrategyId;
+  architecture: VisualizationArchitectureId;
   trace: TraceEvent[];
   rerankerBypassed: boolean;
   backfillSkipped: boolean;
 }
 
 function buildRealRunContext(
-  architecture: StrategyId,
+  architecture: VisualizationArchitectureId,
   trace: TraceEvent[],
   plan3d: VisualizationPlan
 ): RealRunContext {
@@ -567,10 +577,12 @@ function selectEdgesForStep(
   fallbackSourceNodes: string[],
   currActiveNodes: string[],
   prevEvent: TraceEvent | null,
-  currEvent: TraceEvent
+  currEvent: TraceEvent,
+  priorVisitedNodes: string[] = []
 ): string[] {
   const prevSet = new Set(prevActiveNodes);
   const fallbackSet = new Set(fallbackSourceNodes);
+  const visitedSet = new Set(priorVisitedNodes);
   const currSet = new Set(currActiveNodes);
   const useFallbackSources =
     ctx.architecture !== "agentic" &&
@@ -590,9 +602,13 @@ function selectEdgesForStep(
       useFallbackSources &&
       fallbackSet.has(edge.source) &&
       currSet.has(edge.target);
+    const isMultiAgentDagTransition =
+      ctx.architecture === "multi_agent" &&
+      visitedSet.has(edge.source) &&
+      currSet.has(edge.target);
     const isIntraStep = currSet.has(edge.source) && currSet.has(edge.target);
 
-    if (isDirectTransition || isBypassTransition || isIntraStep) {
+    if (isDirectTransition || isBypassTransition || isMultiAgentDagTransition || isIntraStep) {
       selected.push(edge.id);
     }
   }
@@ -705,6 +721,9 @@ function buildDemoTimeline(
       break;
     case "agentic":
       rawSteps = buildAgenticDemoSteps(agenticConfig);
+      break;
+    case "multi_agent":
+      rawSteps = buildMultiAgentDemoSteps();
       break;
     default:
       rawSteps = [];
@@ -860,6 +879,7 @@ function buildRealTimeline(
   const edge3dById = new Map(plan3d.edges.map((e) => [e.id, e]));
 
   const priorVisitedNodes: string[] = [];
+  const priorVisitedNodes3d: string[] = [];
   const priorVisitedEdges: string[] = [];
   const failedSet = new Set<string>();
   const events: NormalizedPlaybackEvent[] = [];
@@ -890,7 +910,8 @@ function buildRealTimeline(
       lastNonSkippedNodes3d,
       currActiveNodes3d,
       prevEvent,
-      ev
+      ev,
+      priorVisitedNodes3d
     );
 
     let currActiveEdges: string[];
@@ -905,7 +926,8 @@ function buildRealTimeline(
         lastNonSkippedNodes,
         currActiveNodes,
         prevEvent,
-        ev
+        ev,
+        priorVisitedNodes
       );
 
       if (direct2dEdges.length > 0) {
@@ -956,6 +978,11 @@ function buildRealTimeline(
       ...priorVisitedNodes,
       ...currActiveNodes,
     ]);
+    for (const id3d of currActiveNodes3d) {
+      if (!priorVisitedNodes3d.includes(id3d)) {
+        priorVisitedNodes3d.push(id3d);
+      }
+    }
     const completedNodeIds = dedupePreservingOrder(
       priorVisitedNodes.filter(
         (id) => !activeNodeSet.has(id) && !failedSet.has(id)

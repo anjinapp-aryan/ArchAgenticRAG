@@ -1,0 +1,37 @@
+# Version control and local Python environments
+.git
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+**/*.pyc
+.pytest_cache
+**/.pytest_cache
+
+# Secrets and local environment files (keep .env.example)
+.env
+**/.env
+.env.*
+**/.env.*
+!.env.example
+
+# Sibling simulator packages (not packaged into Dockerfile.playground)
+simulator-api
+simulator-ui
+node_modules
+**/node_modules
+
+# Non-runtime evaluation outputs, docs, tests, and local caches
+eval/results
+eval/sweeps
+docs
+tests
+backups
+debug.log
+.cache
+**/.cache
+
+# Agent and git hook metadata
+.claude
+.githooks
+.husky
