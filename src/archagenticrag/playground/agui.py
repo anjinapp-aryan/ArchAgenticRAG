@@ -666,6 +666,12 @@ async def stream_playground_events(
             "Execution cancelled.",
             False,
         )
+        if text_started:
+            text_started = False
+            with suppress(Exception):
+                yield encoder.encode(
+                    TextMessageEndEvent(messageId=message_id, sequence=next_seq())
+                )
         if not terminal_emitted:
             terminal_emitted = True
             with suppress(Exception):
@@ -845,11 +851,12 @@ async def stream_controlled_tool_events(
             )
             raise
         except ApprovalRequiredError as exc:
+            err_msg = sanitize_error_detail(exc)
             pending_payload = {
                 "status": "APPROVAL_PENDING",
                 "execution_id": eid,
                 "code": "APPROVAL_REQUIRED",
-                "detail": str(exc),
+                "detail": err_msg,
                 "approval": exc.approval,
             }
             yield encoder.encode(
@@ -859,12 +866,13 @@ async def stream_controlled_tool_events(
                     sequence=next_seq(),
                 )
             )
+            yield encoder.encode(ToolCallEndEvent(toolCallId=tc_id, sequence=next_seq()))
             yield encoder.encode(StepFinishedEvent(stepName="authorization", sequence=next_seq()))
             yield encoder.encode(StateSnapshotEvent(snapshot=pending_payload, sequence=next_seq()))
-            _finish(ExecutionStatus.APPROVAL_PENDING, 409, pending_payload, "APPROVAL_REQUIRED", str(exc), False)
+            _finish(ExecutionStatus.APPROVAL_PENDING, 409, pending_payload, "APPROVAL_REQUIRED", err_msg, False)
             yield encoder.encode(
                 RunErrorEvent(
-                    message=sanitize_error_detail(exc),
+                    message=err_msg,
                     code="APPROVAL_REQUIRED",
                     sequence=next_seq(),
                 )
@@ -881,6 +889,7 @@ async def stream_controlled_tool_events(
                     sequence=next_seq(),
                 )
             )
+            yield encoder.encode(ToolCallEndEvent(toolCallId=tc_id, sequence=next_seq()))
             yield encoder.encode(StepFinishedEvent(stepName="authorization", sequence=next_seq()))
             yield encoder.encode(StateSnapshotEvent(snapshot=err_payload, sequence=next_seq()))
             _finish(ExecutionStatus.FAILED, 403, err_payload, code, msg, False)
@@ -891,6 +900,7 @@ async def stream_controlled_tool_events(
             http_code = 404 if isinstance(exc, ToolNotFoundError) else 400
             msg = sanitize_error_detail(exc)
             err_payload = {"status": "FAILED", "execution_id": eid, "code": code, "detail": msg}
+            yield encoder.encode(ToolCallEndEvent(toolCallId=tc_id, sequence=next_seq()))
             yield encoder.encode(StepFinishedEvent(stepName="authorization", sequence=next_seq()))
             yield encoder.encode(StateSnapshotEvent(snapshot=err_payload, sequence=next_seq()))
             _finish(ExecutionStatus.FAILED, http_code, err_payload, code, msg, False)
@@ -899,6 +909,7 @@ async def stream_controlled_tool_events(
         except ToolTimeoutError as exc:
             msg = sanitize_error_detail(exc)
             err_payload = {"status": "TIMED_OUT", "execution_id": eid, "code": "TIMEOUT", "detail": msg}
+            yield encoder.encode(ToolCallEndEvent(toolCallId=tc_id, sequence=next_seq()))
             yield encoder.encode(StepFinishedEvent(stepName="authorization", sequence=next_seq()))
             yield encoder.encode(StateSnapshotEvent(snapshot=err_payload, sequence=next_seq()))
             _finish(ExecutionStatus.TIMED_OUT, 504, err_payload, "TIMEOUT", msg, True)
@@ -907,6 +918,7 @@ async def stream_controlled_tool_events(
         except Exception as exc:
             msg = sanitize_error_detail(exc)
             err_payload = {"status": "FAILED", "execution_id": eid, "code": "TOOL_FAILED", "detail": msg}
+            yield encoder.encode(ToolCallEndEvent(toolCallId=tc_id, sequence=next_seq()))
             yield encoder.encode(StepFinishedEvent(stepName="authorization", sequence=next_seq()))
             yield encoder.encode(StateSnapshotEvent(snapshot=err_payload, sequence=next_seq()))
             _finish(ExecutionStatus.FAILED, 500, err_payload, "TOOL_FAILED", msg, True)

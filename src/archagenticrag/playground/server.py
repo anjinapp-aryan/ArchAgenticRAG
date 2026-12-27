@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from typing import Any, Literal
 import uuid
@@ -100,15 +101,17 @@ from archagenticrag.playground.strategies import (
 from archagenticrag.providers import ProviderError
 
 _LOGGER = logging.getLogger("archagenticrag.playground.server")
+_STORE_LOCK = threading.Lock()
 _STORE_CACHE: dict[str, PlaygroundStateStore] = {}
 _TOOL_REGISTRY = build_default_tool_registry()
 
 
 def get_state_store() -> PlaygroundStateStore:
-    db_path = str(get_state_db_path())
-    if db_path not in _STORE_CACHE:
-        _STORE_CACHE[db_path] = PlaygroundStateStore(db_path)
-    return _STORE_CACHE[db_path]
+    with _STORE_LOCK:
+        db_path = str(get_state_db_path())
+        if db_path not in _STORE_CACHE:
+            _STORE_CACHE[db_path] = PlaygroundStateStore(db_path)
+        return _STORE_CACHE[db_path]
 
 
 def _parse_csv_env(name: str) -> set[str]:
@@ -126,13 +129,16 @@ def _resolve_caller_identity(request: Request):
     """Resolve user, session, and server-side role strictly from trusted headers/config.
 
     Never reads role, allowed_tools, or capabilities from request bodies or model outputs.
-    In production, elevated roles (`operator`) require explicit server-side allowlist
-    ``PLAYGROUND_OPERATOR_USERS`` combined with trusted proxy/BFF header binding.
+    In production, trusting proxy-injected ``X-User-Id`` / ``X-Session-Id`` headers fails
+    closed by default (``PLAYGROUND_TRUST_IDENTITY_HEADERS`` unset/false); opt in explicitly
+    with ``PLAYGROUND_TRUST_IDENTITY_HEADERS=1`` only behind an authenticating reverse proxy
+    or BFF that strips client-supplied identity headers.
     """
-    trust_headers = (
-        not is_production_env()
-        or os.environ.get("PLAYGROUND_TRUST_IDENTITY_HEADERS", "1").strip().lower() in {"1", "true", "yes"}
-    )
+    raw_trust = os.environ.get("PLAYGROUND_TRUST_IDENTITY_HEADERS", "").strip().lower()
+    if is_production_env():
+        trust_headers = raw_trust in {"1", "true", "yes"}
+    else:
+        trust_headers = raw_trust not in {"0", "false", "no"}
     user_id = (
         (request.headers.get("x-user-id") or "local-dev").strip()[:128] or "local-dev"
         if trust_headers
@@ -228,28 +234,18 @@ def _create_unkeyed_execution(
     execution_id: str,
     req_digest: str,
     allow_approval_resume: bool = False,
-) -> None:
-    existing_exec = store.get_execution(execution_id)
-    if existing_exec is None:
-        store.create_execution(
+) -> dict[str, Any]:
+    try:
+        return store.claim_or_create_execution(
             execution_id=execution_id,
             user_id=identity.user_id,
             session_id=identity.session_id,
             operation=operation,
             request_digest=req_digest,
+            allow_approval_resume=allow_approval_resume,
         )
-        return
-    if (
-        allow_approval_resume
-        and existing_exec["user_id"] == identity.user_id
-        and existing_exec["status"] == ExecutionStatus.APPROVAL_PENDING.value
-        and existing_exec["operation"] in {"playground.tool_execute", "playground.tool_stream"}
-    ):
-        return
-    raise HTTPException(
-        status_code=409,
-        detail=f"Execution '{execution_id}' already exists in status '{existing_exec['status']}'.",
-    )
+    except IllegalLifecycleTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 class ApprovalDecisionApiRequest(_StrictApiModel):
@@ -464,7 +460,7 @@ def playground_run(req: PlaygroundRequest, request: Request) -> PlaygroundRespon
                 http_status=200,
                 payload=payload,
                 error_code="STRATEGY_ERROR",
-                error_detail=res.error,
+                error_detail=sanitize_error_detail(res.error),
                 retryable=True,
             )
         else:
@@ -975,8 +971,9 @@ def playground_execute_tool(req: ToolExecuteApiRequest, request: Request) -> JSO
         )
         raise HTTPException(status_code=400, detail=detail) from exc
     except ApprovalRequiredError as exc:
+        err_msg = sanitize_error_detail(exc)
         pending_payload = {
-            "detail": str(exc),
+            "detail": err_msg,
             "code": "APPROVAL_REQUIRED",
             "execution_id": execution_id,
             "approval": exc.approval,
@@ -991,7 +988,7 @@ def playground_execute_tool(req: ToolExecuteApiRequest, request: Request) -> JSO
             http_status=409,
             payload=pending_payload,
             error_code="APPROVAL_REQUIRED",
-            error_detail=str(exc),
+            error_detail=err_msg,
             retryable=False,
         )
         return JSONResponse(status_code=409, content=pending_payload, headers={"X-Execution-Id": execution_id})
@@ -1256,10 +1253,10 @@ def playground_decide_approval(
             status_code=403,
             detail="Caller is not in PLAYGROUND_APPROVERS allowlist.",
         )
-    if is_production_env() and not approvers and existing["user_id"] == identity.user_id:
+    if is_production_env() and existing["user_id"] == identity.user_id:
         raise HTTPException(
             status_code=403,
-            detail="Self-approval is disabled in production; configure PLAYGROUND_APPROVERS.",
+            detail="Self-approval is disabled in production; configure a separate approver in PLAYGROUND_APPROVERS.",
         )
     if existing["user_id"] != identity.user_id and not is_dedicated_approver:
         raise HTTPException(

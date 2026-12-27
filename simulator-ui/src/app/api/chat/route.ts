@@ -6,6 +6,7 @@ import {
   checkBffRateLimit,
   createAguiToVercelDataStream,
   fetchBackend,
+  pickForwardResponseHeaders,
   pipeAguiSseStream,
   readBoundedJsonBody,
   validateOriginIfPresent,
@@ -119,23 +120,21 @@ export async function POST(req: Request) {
     if (!result.ok) return result.response;
     const upstream = result.response;
     if (!upstream.ok) {
-      const headers: Record<string, string> = {
+      const headers = pickForwardResponseHeaders(upstream, {
         "Content-Type":
           upstream.headers.get("content-type") || "application/json",
-      };
-      const retryAfter = upstream.headers.get("retry-after");
-      if (retryAfter) headers["Retry-After"] = retryAfter;
+      });
       const text = await upstream.text().catch(() => "");
       return new NextResponse(text, { status: upstream.status, headers });
     }
     if (!upstream.body) return backendUnreachableResponse("Playground API");
     return new Response(pipeAguiSseStream(upstream.body, req.signal), {
       status: 200,
-      headers: {
+      headers: pickForwardResponseHeaders(upstream, {
         "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
         "X-Accel-Buffering": "no",
-      },
+      }),
     });
   }
 

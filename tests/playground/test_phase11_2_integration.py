@@ -724,3 +724,176 @@ def test_round1_remediation_aclose_execution_collisions_and_sanitized_errors(iso
         assert w2["record"]["execution_id"] != "exec_ttl_1"
     finally:
         store2.close()
+
+
+def test_http_ten_concurrent_idempotent_requests_and_approval_resume_race(isolated_env, monkeypatch):
+    # 1. 10 simultaneous HTTP POST /api/playground/run requests with identical Idempotency-Key
+    calls_lock = threading.Lock()
+    run_calls = 0
+    release_gate = threading.Event()
+    first_entered = threading.Event()
+
+    def _gated_strategy(req):
+        nonlocal run_calls
+        with calls_lock:
+            run_calls += 1
+        first_entered.set()
+        release_gate.wait(timeout=5.0)
+        return PlaygroundResponse(
+            strategy="naive",
+            strategy_name="Naive RAG",
+            query=req.query,
+            answer="Ten-way single winner.",
+            trace=[TraceEvent(step="done", node="done", detail="ok")],
+            metrics=RetrievalMetrics(available=False, reason="stub"),
+            usage=UsageSummary(llm_calls=1),
+            total_latency_ms=1.0,
+        )
+
+    monkeypatch.setattr(server_mod, "run_strategy", _gated_strategy)
+    headers_10 = {"x-user-id": "alice", "x-session-id": "s10", "Idempotency-Key": "idem-10-way-http"}
+    payload_10 = {"strategy": "naive", "query": "10 concurrent duplicate test"}
+
+    # Phase A: True cold-start simultaneous 10-thread burst hitting get_state_store() + acquire_idempotency
+    _simulate_restart()
+    winner_barrier = threading.Barrier(10)
+    collisions_done = {"count": 0}
+
+    def _call_one(idx: int) -> httpx.Response:
+        winner_barrier.wait(timeout=5.0)
+        resp = _asgi("POST", "/api/playground/run", headers=headers_10, json=payload_10)
+        with calls_lock:
+            collisions_done["count"] += 1
+            if collisions_done["count"] >= 9:
+                # Let the in-flight winner complete once all other 9 requests have returned 409
+                release_gate.set()
+        return resp
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        responses = list(pool.map(_call_one, range(10)))
+
+    assert run_calls == 1
+    assert any(r.status_code == 200 and r.headers.get("x-idempotent-replay") is None for r in responses)
+    # While the winner is gated on the 9 others, all 9 overlapping calls receive 409 EXECUTION_IN_PROGRESS
+    assert [r.status_code for r in responses].count(200) == 1
+    assert [r.status_code for r in responses].count(409) == 9
+    for r in responses:
+        if r.status_code == 409:
+            assert r.json()["code"] == "EXECUTION_IN_PROGRESS"
+
+    # Subsequent replay returns cached 200 without re-executing
+    replay_10 = _asgi("POST", "/api/playground/run", headers=headers_10, json=payload_10)
+    assert replay_10.status_code == 200
+    assert replay_10.headers.get("x-idempotent-replay") == "true"
+    assert replay_10.json()["answer"] == "Ten-way single winner."
+    assert run_calls == 1
+
+    # 2. Strategy error in /api/playground/run sanitizes paths/secrets before storing error_detail
+    def _dirty_err_strategy(req):
+        return PlaygroundResponse(
+            strategy="naive",
+            strategy_name="Naive RAG",
+            query=req.query,
+            answer="",
+            error="Failure at C:\\private\\secrets\\key.txt using " + "nvapi-" + "DirtyToken987654321",
+        )
+
+    monkeypatch.setattr(server_mod, "run_strategy", _dirty_err_strategy)
+    err_resp = _asgi(
+        "POST",
+        "/api/playground/run",
+        headers={"x-user-id": "alice", "x-session-id": "s10", "X-Execution-Id": "exec_dirty_err"},
+        json={"strategy": "naive", "query": "dirty err"},
+    )
+    assert err_resp.status_code == 200
+    err_exec = _asgi("GET", "/api/playground/executions/exec_dirty_err", headers={"x-user-id": "alice"}).json()["execution"]
+    assert "C:\\private" not in (err_exec["error_detail"] or "")
+    assert "DirtyToken987654321" not in (err_exec["error_detail"] or "")
+
+    # 3. Concurrent APPROVAL_PENDING resumption race (unkeyed & distinct Idempotency-Keys)
+    handler_calls = 0
+    handler_lock = threading.Lock()
+    orig_authorize = auth_mod.authorize_and_execute_tool
+
+    def _slow_authorize(**kwargs):
+        nonlocal handler_calls
+        out, meta = orig_authorize(**kwargs)
+        with handler_lock:
+            handler_calls += 1
+        import time
+
+        time.sleep(0.06)
+        return out, meta
+
+    monkeypatch.setattr(server_mod, "authorize_and_execute_tool", _slow_authorize)
+
+    pend_resp = _asgi(
+        "POST",
+        "/api/playground/tools/execute",
+        headers={"x-user-id": "op-alice", "x-session-id": "s1", "X-Execution-Id": "exec_resume_race"},
+        json={"tool_id": "graph.rebuild_index", "arguments": {"corpus_mode": "demo_peps", "max_chunks": 2}},
+    )
+    assert pend_resp.status_code == 409
+    apr_id = pend_resp.json()["approval"]["approval_id"]
+
+    dec = _asgi(
+        "POST",
+        f"/api/playground/approvals/{apr_id}/decide",
+        headers={"x-user-id": "approver-bob", "x-session-id": "s2"},
+        json={"decision": "approve", "reason": "Race test"},
+    )
+    assert dec.status_code == 200
+
+    resume_barrier = threading.Barrier(6)
+
+    def _race_resume(i: int) -> httpx.Response:
+        resume_barrier.wait(timeout=5.0)
+        hdrs = {
+            "x-user-id": "op-alice",
+            "x-session-id": "s1",
+            "X-Execution-Id": "exec_resume_race",
+            "X-Approval-Id": apr_id,
+        }
+        if i % 2 == 0:
+            hdrs["Idempotency-Key"] = f"idem-race-resume-{i}"
+        return _asgi(
+            "POST",
+            "/api/playground/tools/execute",
+            headers=hdrs,
+            json={"tool_id": "graph.rebuild_index", "arguments": {"corpus_mode": "demo_peps", "max_chunks": 2}},
+        )
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        resume_resps = list(pool.map(_race_resume, range(6)))
+
+    resume_codes = [r.status_code for r in resume_resps]
+    assert resume_codes.count(200) == 1
+    assert resume_codes.count(409) == 5
+    assert 500 not in resume_codes
+    assert handler_calls == 1
+
+    final_exec = _asgi("GET", "/api/playground/executions/exec_resume_race", headers={"x-user-id": "op-alice"}).json()["execution"]
+    assert final_exec["status"] == "COMPLETED"
+
+    # 4. Balanced TOOL_CALL_START / TOOL_CALL_END on tools/stream error & approval paths
+    stream_pend = _asgi(
+        "POST",
+        "/api/playground/tools/stream",
+        headers={"x-user-id": "op-alice", "x-session-id": "s1"},
+        json={"tool_id": "graph.rebuild_index", "arguments": {"corpus_mode": "demo_peps", "max_chunks": 2}},
+    )
+    pend_ev = _parse_sse_frames(stream_pend.text)
+    assert [e["type"] for e in pend_ev].count("TOOL_CALL_START") == 1
+    assert [e["type"] for e in pend_ev].count("TOOL_CALL_END") == 1
+    assert pend_ev[-1]["type"] == "RUN_ERROR"
+
+    stream_denied = _asgi(
+        "POST",
+        "/api/playground/tools/stream",
+        headers={"x-user-id": "alice", "x-session-id": "s1"},
+        json={"tool_id": "graph.rebuild_index", "arguments": {"corpus_mode": "demo_peps"}},
+    )
+    denied_ev = _parse_sse_frames(stream_denied.text)
+    assert [e["type"] for e in denied_ev].count("TOOL_CALL_START") == 1
+    assert [e["type"] for e in denied_ev].count("TOOL_CALL_END") == 1
+    assert denied_ev[-1]["code"] == "AUTHORIZATION_DENIED"

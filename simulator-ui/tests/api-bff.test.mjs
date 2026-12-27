@@ -953,6 +953,75 @@ test("M3 BFF execution routes forward safe idempotency headers, block header spo
           assert.equal(body.execution.status, "COMPLETED");
         }
       );
+
+      // /api/playground/graph/index forwards safe execution/approval headers and strips identity headers
+      let seenGraphHeaders = null;
+      await withMockFetch(
+        async (_url, init) => {
+          seenGraphHeaders = new Headers(init?.headers);
+          return new Response(
+            JSON.stringify({ detail: "Approval required", code: "APPROVAL_REQUIRED" }),
+            {
+              status: 409,
+              headers: {
+                "Content-Type": "application/json",
+                "X-Execution-Id": "exec_gi_bff",
+              },
+            }
+          );
+        },
+        async () => {
+          const req = new Request("http://localhost:3000/api/playground/graph/index", {
+            method: "POST",
+            headers: {
+              "Idempotency-Key": "idem-gi-1",
+              "X-Execution-Id": "exec_gi_bff",
+              "X-Approval-Id": "apr_gi_1",
+              "X-User-Id": "spoofed-op",
+              "X-Approver-Id": "spoofed-apr",
+            },
+            body: JSON.stringify({
+              corpus_mode: "demo_peps",
+              extractor: "heuristic",
+              force_rebuild: true,
+            }),
+          });
+          const res = await graphIndexRoute.POST(req);
+          assert.equal(res.status, 409);
+          assert.equal(res.headers.get("x-execution-id"), "exec_gi_bff");
+          assert.equal(seenGraphHeaders.get("idempotency-key"), "idem-gi-1");
+          assert.equal(seenGraphHeaders.get("x-execution-id"), "exec_gi_bff");
+          assert.equal(seenGraphHeaders.get("x-approval-id"), "apr_gi_1");
+          assert.equal(seenGraphHeaders.get("x-user-id"), null);
+          assert.equal(seenGraphHeaders.get("x-approver-id"), null);
+        }
+      );
+
+      // /api/chat wantsAguiSse preserves Retry-After and X-Execution-Id on upstream error
+      await withMockFetch(
+        async () =>
+          new Response(JSON.stringify({ detail: "Rate limited" }), {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "Retry-After": "17",
+              "X-Execution-Id": "exec_chat_429",
+            },
+          }),
+        async () => {
+          const req = new Request("http://localhost:3000/api/chat", {
+            method: "POST",
+            body: JSON.stringify({
+              query: "PEP 518",
+              stream: "agui",
+            }),
+          });
+          const res = await chatRoute.POST(req);
+          assert.equal(res.status, 429);
+          assert.equal(res.headers.get("retry-after"), "17");
+          assert.equal(res.headers.get("x-execution-id"), "exec_chat_429");
+        }
+      );
     }
   );
 });

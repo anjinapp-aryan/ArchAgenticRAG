@@ -530,3 +530,58 @@ def test_m2_remediation_guards_and_persistent_agent_revocation(isolated_env, mon
         json={"decision": "approve", "reason": "dual-control ok"},
     )
     assert ok_apr.status_code == 200
+
+
+def test_production_identity_headers_fail_closed_and_block_self_approval(isolated_env, monkeypatch):
+    prod_token = "prod-closure-token-123456"
+    monkeypatch.setenv("PLAYGROUND_ENV", "production")
+    monkeypatch.setenv("PLAYGROUND_API_TOKEN", prod_token)
+    monkeypatch.setenv("PLAYGROUND_OPERATOR_USERS", "op-alice")
+    monkeypatch.setenv("PLAYGROUND_APPROVERS", "op-alice,sec-approver")
+    monkeypatch.delenv("PLAYGROUND_TRUST_IDENTITY_HEADERS", raising=False)
+
+    # Without explicit PLAYGROUND_TRUST_IDENTITY_HEADERS=1 in production, spoofed X-User-Id is ignored
+    spoofed_tools = _asgi(
+        "GET",
+        "/api/playground/tools",
+        headers={"X-Playground-Token": prod_token, "X-User-Id": "op-alice", "X-Session-Id": "s1"},
+    )
+    assert spoofed_tools.status_code == 200
+    assert spoofed_tools.json()["identity"]["user_id"] == "authenticated-user"
+    assert spoofed_tools.json()["identity"]["role"] == "executor"
+
+    spoofed_exec = _asgi(
+        "POST",
+        "/api/playground/tools/execute",
+        headers={"X-Playground-Token": prod_token, "X-User-Id": "op-alice", "X-Session-Id": "s1"},
+        json={"tool_id": "graph.rebuild_index", "arguments": {"corpus_mode": "demo_peps", "max_chunks": 2}},
+    )
+    assert spoofed_exec.status_code == 403
+
+    # Explicit trusted-proxy opt-in restores verified proxy header binding,
+    # yet self-approval remains blocked in production even if requester is in PLAYGROUND_APPROVERS
+    monkeypatch.setenv("PLAYGROUND_TRUST_IDENTITY_HEADERS", "1")
+    trusted_req = _asgi(
+        "POST",
+        "/api/playground/tools/execute",
+        headers={"X-Playground-Token": prod_token, "X-User-Id": "op-alice", "X-Session-Id": "s1"},
+        json={"tool_id": "graph.rebuild_index", "arguments": {"corpus_mode": "demo_peps", "max_chunks": 2}},
+    )
+    assert trusted_req.status_code == 409
+    apr_id = trusted_req.json()["approval"]["approval_id"]
+
+    self_approve = _asgi(
+        "POST",
+        f"/api/playground/approvals/{apr_id}/decide",
+        headers={"X-Playground-Token": prod_token, "X-User-Id": "op-alice", "X-Session-Id": "admin-s"},
+        json={"decision": "approve", "reason": "self-approve attempt"},
+    )
+    assert self_approve.status_code == 403
+
+    other_approve = _asgi(
+        "POST",
+        f"/api/playground/approvals/{apr_id}/decide",
+        headers={"X-Playground-Token": prod_token, "X-User-Id": "sec-approver", "X-Session-Id": "admin-s"},
+        json={"decision": "approve", "reason": "independent approver"},
+    )
+    assert other_approve.status_code == 200

@@ -75,6 +75,7 @@ LEGAL_LIFECYCLE_TRANSITIONS: dict[ExecutionStatus, frozenset[ExecutionStatus]] =
     ),
     ExecutionStatus.APPROVAL_PENDING: frozenset(
         {
+            ExecutionStatus.AUTHORIZATION_PENDING,
             ExecutionStatus.RUNNING,
             ExecutionStatus.FAILED,
             ExecutionStatus.CANCELLED,
@@ -118,7 +119,7 @@ def get_state_db_path() -> Path:
     candidate = (Path(env_dir) / "playground_state.db") if env_dir else DEFAULT_STATE_DB_PATH
     try:
         candidate.parent.mkdir(parents=True, exist_ok=True)
-        probe = candidate.parent / ".write_probe"
+        probe = candidate.parent / f".write_probe_{os.getpid()}_{threading.get_ident()}"
         probe.write_text("ok", encoding="utf-8")
         probe.unlink(missing_ok=True)
         return candidate
@@ -699,6 +700,90 @@ class PlaygroundStateStore:
                 self._conn.execute("ROLLBACK")
                 raise
 
+    def claim_or_create_execution(
+        self,
+        *,
+        execution_id: str,
+        user_id: str,
+        session_id: str,
+        operation: str,
+        request_digest: str,
+        allow_approval_resume: bool = False,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """Atomically create a new execution or claim an APPROVAL_PENDING execution for resumption."""
+        ts = time.time() if now is None else now
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                existing = self._conn.execute(
+                    "SELECT * FROM execution_records WHERE execution_id = ?",
+                    (execution_id,),
+                ).fetchone()
+                if existing is None:
+                    self._conn.execute(
+                        """
+                        INSERT INTO execution_records (
+                            execution_id, user_id, session_id, operation, status,
+                            request_digest, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            execution_id,
+                            user_id,
+                            session_id,
+                            operation,
+                            ExecutionStatus.CREATED.value,
+                            request_digest,
+                            ts,
+                            ts,
+                        ),
+                    )
+                    row = self._conn.execute(
+                        "SELECT * FROM execution_records WHERE execution_id = ?",
+                        (execution_id,),
+                    ).fetchone()
+                    self._conn.execute("COMMIT")
+                    return dict(row)
+
+                if (
+                    allow_approval_resume
+                    and existing["user_id"] == user_id
+                    and existing["status"] == ExecutionStatus.APPROVAL_PENDING.value
+                    and existing["operation"] in {"playground.tool_execute", "playground.tool_stream"}
+                    and operation in {"playground.tool_execute", "playground.tool_stream"}
+                ):
+                    cur = self._conn.execute(
+                        """
+                        UPDATE execution_records
+                        SET status = ?, updated_at = ?
+                        WHERE execution_id = ? AND status = ?
+                        """,
+                        (
+                            ExecutionStatus.AUTHORIZATION_PENDING.value,
+                            ts,
+                            execution_id,
+                            ExecutionStatus.APPROVAL_PENDING.value,
+                        ),
+                    )
+                    if cur.rowcount != 1:
+                        raise IllegalLifecycleTransitionError(
+                            f"Execution '{execution_id}' resume is already in progress."
+                        )
+                    updated = self._conn.execute(
+                        "SELECT * FROM execution_records WHERE execution_id = ?",
+                        (execution_id,),
+                    ).fetchone()
+                    self._conn.execute("COMMIT")
+                    return dict(updated)
+
+                raise IllegalLifecycleTransitionError(
+                    f"Execution '{execution_id}' already exists in status '{existing['status']}'."
+                )
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+
     def get_execution(self, execution_id: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._conn.execute(
@@ -932,7 +1017,23 @@ class PlaygroundStateStore:
                     and existing_exec["operation"] in {"playground.tool_execute", "playground.tool_stream"}
                     and operation in {"playground.tool_execute", "playground.tool_stream"}
                 ):
-                    pass
+                    cur = self._conn.execute(
+                        """
+                        UPDATE execution_records
+                        SET status = ?, updated_at = ?
+                        WHERE execution_id = ? AND status = ?
+                        """,
+                        (
+                            ExecutionStatus.AUTHORIZATION_PENDING.value,
+                            ts,
+                            execution_id,
+                            ExecutionStatus.APPROVAL_PENDING.value,
+                        ),
+                    )
+                    if cur.rowcount != 1:
+                        raise IllegalLifecycleTransitionError(
+                            f"Execution '{execution_id}' resume is already in progress."
+                        )
                 else:
                     raise IllegalLifecycleTransitionError(
                         f"Execution '{execution_id}' already exists in status '{existing_exec['status']}'."
