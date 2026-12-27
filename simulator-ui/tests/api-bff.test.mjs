@@ -70,6 +70,13 @@ const graphIndexRoute = await import(
   "../src/app/api/playground/graph/index/route.ts"
 );
 const runRoute = await import("../src/app/api/playground/run/route.ts");
+const streamRoute = await import("../src/app/api/playground/stream/route.ts");
+const toolsStreamRoute = await import(
+  "../src/app/api/playground/tools/stream/route.ts"
+);
+const executionsRoute = await import(
+  "../src/app/api/playground/executions/[executionId]/route.ts"
+);
 const compareRoute = await import("../src/app/api/playground/compare/route.ts");
 const pipelinesRoute = await import("../src/app/api/pipelines/route.ts");
 const simulateRoute = await import("../src/app/api/simulate/route.ts");
@@ -601,6 +608,7 @@ test("all API routes export Vercel Fluid Compute maxDuration <= 300 and preserve
   assert.equal(simulateRoute.maxDuration, 90);
   assert.equal(chatRoute.maxDuration, 90);
   assert.equal(runRoute.maxDuration, 300);
+  assert.equal(streamRoute.maxDuration, 300);
   assert.equal(graphIndexRoute.maxDuration, 300);
   assert.equal(compareRoute.maxDuration, 300);
 
@@ -624,4 +632,327 @@ test("all API routes export Vercel Fluid Compute maxDuration <= 300 and preserve
       }
     );
   });
+});
+
+test("/api/playground/stream forwards AG-UI SSE incrementally, stops malformed/truncated streams safely, and avoids duplicate terminals", async () => {
+  resetBffRateLimits();
+  await withEnv(
+    {
+      SIMULATOR_API_URL: "http://127.0.0.1:8000",
+      PLAYGROUND_API_TOKEN: "bff-stream-tok",
+    },
+    async () => {
+      const enc = new TextEncoder();
+      await withMockFetch(
+        async (_url, init) => {
+          const headers = new Headers(init?.headers);
+          assert.equal(headers.get("x-playground-token"), "bff-stream-tok");
+          const body = new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                enc.encode(
+                  'data: {"type":"RUN_STARTED","threadId":"t1","runId":"r1"}\n\n'
+                )
+              );
+              controller.enqueue(
+                enc.encode(
+                  'data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"m1","delta":"Hi"}\n\n'
+                )
+              );
+              controller.enqueue(
+                enc.encode(
+                  'data: {"type":"RUN_FINISHED","threadId":"t1","runId":"r1"}\n\n'
+                )
+              );
+              controller.enqueue(
+                enc.encode(
+                  'data: {"type":"RUN_FINISHED","threadId":"t1","runId":"r1"}\n\n'
+                )
+              );
+              controller.close();
+            },
+          });
+          return new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        },
+        async () => {
+          const req = new Request("http://localhost:3000/api/playground/stream", {
+            method: "POST",
+            body: JSON.stringify({ query: "PEP 518" }),
+          });
+          const res = await streamRoute.POST(req);
+          assert.equal(res.status, 200);
+          assert.match(res.headers.get("content-type") || "", /text\/event-stream/);
+          const raw = await res.text();
+          const frames = raw
+            .trim()
+            .split("\n\n")
+            .map((f) => JSON.parse(f.replace(/^data:\s*/, "")));
+          assert.deepEqual(
+            frames.map((f) => f.type),
+            ["RUN_STARTED", "TEXT_MESSAGE_CONTENT", "RUN_FINISHED"]
+          );
+        }
+      );
+
+      // Truncated stream without terminal event must emit RUN_ERROR (STREAM_INTERRUPTED), never RUN_FINISHED
+      await withMockFetch(
+        async () => {
+          const body = new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                enc.encode('data: {"type":"RUN_STARTED","threadId":"t1","runId":"r2"}\n\n')
+              );
+              controller.close();
+            },
+          });
+          return new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        },
+        async () => {
+          const req = new Request("http://localhost:3000/api/playground/stream", {
+            method: "POST",
+            body: JSON.stringify({ query: "PEP 518" }),
+          });
+          const res = await streamRoute.POST(req);
+          const raw = await res.text();
+          const frames = raw
+            .trim()
+            .split("\n\n")
+            .map((f) => JSON.parse(f.replace(/^data:\s*/, "")));
+          assert.equal(frames.at(-1)?.type, "RUN_ERROR");
+          assert.equal(frames.at(-1)?.code, "STREAM_INTERRUPTED");
+          assert.equal(frames.some((f) => f.type === "RUN_FINISHED"), false);
+        }
+      );
+
+      // Malformed event triggers RUN_ERROR (MALFORMED_EVENT)
+      await withMockFetch(
+        async () => {
+          const body = new ReadableStream({
+            start(controller) {
+              controller.enqueue(enc.encode("data: {not-valid-json\n\n"));
+              controller.close();
+            },
+          });
+          return new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        },
+        async () => {
+          const req = new Request("http://localhost:3000/api/playground/stream", {
+            method: "POST",
+            body: JSON.stringify({ query: "PEP 518" }),
+          });
+          const res = await streamRoute.POST(req);
+          const raw = await res.text();
+          const frames = raw
+            .trim()
+            .split("\n\n")
+            .map((f) => JSON.parse(f.replace(/^data:\s*/, "")));
+          assert.equal(frames[0]?.type, "RUN_ERROR");
+          assert.equal(frames[0]?.code, "MALFORMED_EVENT");
+        }
+      );
+    }
+  );
+});
+
+test("/api/chat converts AG-UI SSE incrementally to AI SDK v1 without buffering or false success on errors", async () => {
+  resetBffRateLimits();
+  await withEnv({ SIMULATOR_API_URL: "http://127.0.0.1:8000" }, async () => {
+    const enc = new TextEncoder();
+    // Simulate primary Playground deployment where /api/simulate returns 404 -> routes to /api/playground/stream
+    await withMockFetch(
+      async (url) => {
+        if (String(url).endsWith("/api/simulate")) {
+          return new Response(JSON.stringify({ detail: "Not Found" }), { status: 404 });
+        }
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              enc.encode('data: {"type":"RUN_STARTED","threadId":"t","runId":"r"}\n\n')
+            );
+            controller.enqueue(
+              enc.encode('data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"m","delta":"Hello "}\n\n')
+            );
+            controller.enqueue(
+              enc.encode('data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"m","delta":"world"}\n\n')
+            );
+            controller.enqueue(
+              enc.encode('data: {"type":"RUN_FINISHED","threadId":"t","runId":"r"}\n\n')
+            );
+            controller.close();
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      },
+      async () => {
+        const req = new Request("http://localhost:3000/api/chat", {
+          method: "POST",
+          body: JSON.stringify({
+            messages: [{ role: "user", content: "Explain PEP 518" }],
+          }),
+        });
+        const res = await chatRoute.POST(req);
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get("x-vercel-ai-data-stream"), "v1");
+        const bodyText = await res.text();
+        assert.equal(bodyText, '0:"Hello "\n0:"world"\nd:{"finishReason":"stop"}\n');
+      }
+    );
+
+    // Upstream RUN_ERROR emits error frame 3:..., never fake finishReason:stop
+    await withMockFetch(
+      async () => {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              enc.encode('data: {"type":"RUN_ERROR","message":"LLM failure","code":"EXECUTION_ERROR"}\n\n')
+            );
+            controller.close();
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      },
+      async () => {
+        const req = new Request("http://localhost:3000/api/chat", {
+          method: "POST",
+          body: JSON.stringify({
+            messages: [{ role: "user", content: "Fail cleanly" }],
+          }),
+        });
+        const res = await chatRoute.POST(req);
+        const bodyText = await res.text();
+        assert.match(bodyText, /^3:"LLM failure"\n$/);
+        assert.equal(bodyText.includes('"finishReason":"stop"'), false);
+      }
+    );
+  });
+});
+
+test("M3 BFF execution routes forward safe idempotency headers, block header spoofing, and validate execution IDs", async () => {
+  resetBffRateLimits();
+  await withEnv(
+    { SIMULATOR_API_URL: "https://backend.example.com", PLAYGROUND_API_TOKEN: "tok-123" },
+    async () => {
+      let seenHeaders = null;
+      await withMockFetch(
+        async (_url, init) => {
+          seenHeaders = new Headers(init?.headers);
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+              "X-Execution-Id": "exec_abc_1",
+              "X-Idempotent-Replay": "true",
+            },
+          });
+        },
+        async () => {
+          const req = new Request("http://localhost:3000/api/playground/run", {
+            method: "POST",
+            headers: {
+              "Idempotency-Key": "idem-bff-1",
+              "X-Execution-Id": "exec_abc_1",
+              "X-Approval-Id": "appr_1",
+              "X-Retry-Failed": "1",
+              "X-User-Id": "spoofed-operator",
+              "X-Approver-Id": "spoofed-approver",
+            },
+            body: JSON.stringify({ strategy: "naive", query: "test" }),
+          });
+          const res = await runRoute.POST(req);
+          assert.equal(res.status, 200);
+          assert.equal(res.headers.get("x-execution-id"), "exec_abc_1");
+          assert.equal(res.headers.get("x-idempotent-replay"), "true");
+          assert.equal(seenHeaders.get("idempotency-key"), "idem-bff-1");
+          assert.equal(seenHeaders.get("x-execution-id"), "exec_abc_1");
+          assert.equal(seenHeaders.get("x-approval-id"), "appr_1");
+          assert.equal(seenHeaders.get("x-retry-failed"), "true");
+          assert.equal(seenHeaders.get("x-user-id"), null);
+          assert.equal(seenHeaders.get("x-approver-id"), null);
+        }
+      );
+
+      // tools/stream preserves SSE replay headers
+      const enc = new TextEncoder();
+      await withMockFetch(
+        async (url) => {
+          assert.match(String(url), /\/api\/playground\/tools\/stream$/);
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(
+                  enc.encode('data: {"type":"RUN_STARTED","threadId":"t","runId":"exec_t1"}\n\n')
+                );
+                controller.enqueue(
+                  enc.encode('data: {"type":"RUN_FINISHED","threadId":"t","runId":"exec_t1","result":{}}\n\n')
+                );
+                controller.close();
+              },
+            }),
+            {
+              status: 200,
+              headers: {
+                "Content-Type": "text/event-stream",
+                "X-Execution-Id": "exec_t1",
+                "X-Idempotent-Replay": "true",
+              },
+            }
+          );
+        },
+        async () => {
+          const req = new Request("http://localhost:3000/api/playground/tools/stream", {
+            method: "POST",
+            headers: { "Idempotency-Key": "idem-tool-sse" },
+            body: JSON.stringify({ tool_id: "corpus.read_docs", arguments: { limit: 1 } }),
+          });
+          const res = await toolsStreamRoute.POST(req);
+          assert.equal(res.status, 200);
+          assert.equal(res.headers.get("x-execution-id"), "exec_t1");
+          assert.equal(res.headers.get("x-idempotent-replay"), "true");
+          const txt = await res.text();
+          assert.match(txt, /"type":"RUN_FINISHED"/);
+        }
+      );
+
+      // executions/[executionId] rejects malformed path traversal and proxies valid IDs
+      const badGet = await executionsRoute.GET(
+        new Request("http://localhost:3000/api/playground/executions/bad"),
+        { params: { executionId: "../etc/passwd" } }
+      );
+      assert.equal(badGet.status, 400);
+
+      await withMockFetch(
+        async (url) => {
+          assert.match(String(url), /\/api\/playground\/executions\/exec_t1$/);
+          return new Response(JSON.stringify({ execution: { status: "COMPLETED" } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+        async () => {
+          const okGet = await executionsRoute.GET(
+            new Request("http://localhost:3000/api/playground/executions/exec_t1"),
+            { params: { executionId: "exec_t1" } }
+          );
+          assert.equal(okGet.status, 200);
+          const body = await okGet.json();
+          assert.equal(body.execution.status, "COMPLETED");
+        }
+      );
+    }
+  );
 });

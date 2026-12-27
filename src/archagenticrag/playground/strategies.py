@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+import threading
 import time
 from typing import Any, Literal, TypedDict
 
@@ -449,11 +451,26 @@ def _safe_generate(
     *,
     prompt_template: ChatPromptTemplate = GROUNDED_PROMPT,
     config: dict[str, Any] | None = None,
+    on_text_delta: Callable[[str], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[str, str]:
     rendered = prompt_template.format(**prompt_value)
     chain = prompt_template | llm | StrOutputParser()
-    answer = chain.invoke(prompt_value, config=config)
-    return answer.strip(), rendered
+    if on_text_delta is None and cancel_event is None:
+        answer = chain.invoke(prompt_value, config=config)
+        return answer.strip(), rendered
+    if cancel_event is not None and cancel_event.is_set():
+        raise RunCancelledError("Execution cancelled.")
+    parts: list[str] = []
+    for chunk in chain.stream(prompt_value, config=config):
+        if cancel_event is not None and cancel_event.is_set():
+            raise RunCancelledError("Execution cancelled.")
+        text = str(chunk or "")
+        if text:
+            parts.append(text)
+            if on_text_delta is not None:
+                on_text_delta(text)
+    return "".join(parts).strip(), rendered
 
 
 def _retrieve_with_optional_rerank(
@@ -515,6 +532,35 @@ def _retrieve_with_optional_rerank(
 
 # ── Five Strategy Implementations ─────────────────────────────────────────────
 
+
+class RunCancelledError(RuntimeError):
+    """Raised when an in-flight playground execution is cancelled."""
+
+
+class _ObservedTraceList(list[TraceEvent]):
+    """List that notifies a listener on append and checks cancellation checkpoints."""
+
+    def __init__(
+        self,
+        *,
+        on_trace_event: Callable[[TraceEvent], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> None:
+        super().__init__()
+        self._on_trace_event = on_trace_event
+        self._cancel_event = cancel_event
+
+    def _check_cancel(self) -> None:
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            raise RunCancelledError("Execution cancelled.")
+
+    def append(self, item: TraceEvent) -> None:
+        self._check_cancel()
+        super().append(item)
+        if self._on_trace_event is not None:
+            self._on_trace_event(item)
+
+
 def run_strategy(
     req: PlaygroundRequest,
     *,
@@ -524,12 +570,20 @@ def run_strategy(
     encoder: Any = None,
     client: Any = None,
     graph_cache_dir: Any = None,
+    on_trace_event: Callable[[TraceEvent], None] | None = None,
+    on_text_delta: Callable[[str], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> PlaygroundResponse:
     """Execute one of the five RAG architectures with full tracing, safety limits, and metrics."""
     started = time.perf_counter()
     warnings: list[str] = []
-    trace: list[TraceEvent] = []
+    trace: list[TraceEvent] = _ObservedTraceList(
+        on_trace_event=on_trace_event,
+        cancel_event=cancel_event,
+    )
     meta = STRATEGY_BY_ID[req.strategy]
+    if cancel_event is not None and cancel_event.is_set():
+        raise RunCancelledError("Execution cancelled.")
 
     # Resolve provider & model (never silently swaps)
     if llm is None:
@@ -598,6 +652,21 @@ def run_strategy(
     retrieval_mode_for_qrels: str | None = "dense"
     graph_context_prefix = ""
     opened_readonly_clients: list[Any] = []
+
+    def _gen(
+        prompt_value: dict[str, Any],
+        *,
+        prompt_template: ChatPromptTemplate = GROUNDED_PROMPT,
+        cfg: dict[str, Any] | None = None,
+    ) -> tuple[str, str]:
+        return _safe_generate(
+            llm,
+            prompt_value,
+            prompt_template=prompt_template,
+            config=cfg,
+            on_text_delta=on_text_delta,
+            cancel_event=cancel_event,
+        )
 
     def _open_store(**kwargs: Any):
         c, st, d, m = _open_store_for_request(req, **kwargs)
@@ -732,10 +801,9 @@ def run_strategy(
                     )
                 )
                 t_g = time.perf_counter()
-                answer, prompt_preview = _safe_generate(
-                    llm,
+                answer, prompt_preview = _gen(
                     {"context": format_documents(final_docs), "question": req.query},
-                    config=run_cfg,
+                    cfg=run_cfg,
                 )
                 trace.append(
                     TraceEvent(
@@ -917,10 +985,9 @@ def run_strategy(
                     )
                 )
                 t_g = time.perf_counter()
-                answer, prompt_preview = _safe_generate(
-                    llm,
+                answer, prompt_preview = _gen(
                     {"context": format_documents(final_docs), "question": req.query},
-                    config=run_cfg,
+                    cfg=run_cfg,
                 )
                 trace.append(
                     TraceEvent(
@@ -1066,10 +1133,9 @@ def run_strategy(
                     graph_context_prefix = "Graph Relationships:\n" + "\n".join(rel_lines) + "\n\nSupporting Passages:\n"
                     graph_ctx = graph_context_prefix + graph_ctx
                 t_g = time.perf_counter()
-                answer, prompt_preview = _safe_generate(
-                    llm,
+                answer, prompt_preview = _gen(
                     {"context": graph_ctx, "question": req.query},
-                    config=run_cfg,
+                    cfg=run_cfg,
                 )
                 trace.append(
                     TraceEvent(
@@ -1085,7 +1151,10 @@ def run_strategy(
                 retrieval_mode_for_qrels = None  # updated dynamically from actual agent path
                 acfg = req.agentic
                 deadline = time.perf_counter() + acfg.timeout_s
-                agent_trace: list[TraceEvent] = []
+                agent_trace: list[TraceEvent] = _ObservedTraceList(
+                    on_trace_event=on_trace_event,
+                    cancel_event=cancel_event,
+                )
                 retrieval_time_accum = 0.0
 
                 # Prepare both dense & hybrid in-memory/read-only stores lazily
@@ -1140,7 +1209,7 @@ def run_strategy(
 
                 def direct_node(state: AgentState) -> AgentState:
                     t0 = time.perf_counter()
-                    ans, pp = _safe_generate(llm, {"question": state["question"]}, prompt_template=DIRECT_PROMPT, config=run_cfg)
+                    ans, pp = _gen({"question": state["question"]}, prompt_template=DIRECT_PROMPT, cfg=run_cfg)
                     agent_trace.append(
                         TraceEvent(
                             step="direct_answer",
@@ -1337,10 +1406,9 @@ def run_strategy(
                 def generate_node(state: AgentState) -> AgentState:
                     t0 = time.perf_counter()
                     docs_now = state.get("documents", [])
-                    ans, pp = _safe_generate(
-                        llm,
+                    ans, pp = _gen(
                         {"context": format_documents(docs_now), "question": state["question"]},
-                        config=run_cfg,
+                        cfg=run_cfg,
                     )
                     agent_trace.append(
                         TraceEvent(
@@ -1416,8 +1484,10 @@ def run_strategy(
                 answer = str(out.get("answer", "")).strip()
                 prompt_preview = str(out.get("prompt_preview", ""))
                 retrieval_latency_ms = round(retrieval_time_accum, 2)
-                trace.extend(agent_trace)
+                list.extend(trace, agent_trace)
 
+        except RunCancelledError:
+            raise
         except CallBudgetExceededError as exc:
             error_msg = redact_secrets(exc)
             warnings.append(error_msg)

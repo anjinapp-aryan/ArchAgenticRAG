@@ -1,6 +1,7 @@
 import {
   PLAYGROUND_MAX_BODY_BYTES,
   checkBffRateLimit,
+  extractSafeExecutionHeaders,
   proxyBackendResponse,
   readBoundedJsonBody,
   validateOriginIfPresent,
@@ -22,6 +23,7 @@ export async function POST(req: Request) {
     "/api/playground/run",
     {
       method: "POST",
+      headers: extractSafeExecutionHeaders(req),
       body: JSON.stringify(bodyResult.data),
       reqSignal: req.signal,
     },
