@@ -266,10 +266,14 @@ jobs:
           import os
           from pathlib import Path
           from fastapi.testclient import TestClient
+          from archagenticrag.evaluation.pricing import load_price_book
           from archagenticrag.playground.server import app
 
           assert not Path("/app/simulator-api").exists(), "simulator-api must not be packaged"
           assert not Path("/app/.env").exists(), ".env must not be packaged"
+          pricing_path = Path("/app/eval/pricing.yaml")
+          assert pricing_path.is_file(), "eval/pricing.yaml must be packaged"
+          expected_pricing_count = len(load_price_book(pricing_path).prices)
 
           with TestClient(app) as client:
               health = client.get("/health")
@@ -286,6 +290,12 @@ jobs:
               payload = meta.json()
               assert len(payload["corpus_docs"]) > 0, "corpus_docs empty"
               assert len(payload["demo_questions"]) > 0, "demo_questions empty"
-              assert payload["pricing_models_loaded"] > 0, "pricing_models_loaded == 0"
-              print(f"Smoke test OK: {len(payload['corpus_docs'])} docs, {len(payload['demo_questions'])} questions")
+              assert payload["pricing_models_loaded"] == expected_pricing_count, (
+                  f"pricing_models_loaded={payload['pricing_models_loaded']} != {expected_pricing_count}"
+              )
+              print(
+                  f"Smoke test OK: {len(payload['corpus_docs'])} docs, "
+                  f"{len(payload['demo_questions'])} questions, "
+                  f"{expected_pricing_count} pricing entries"
+              )
           PY
