@@ -141,3 +141,18 @@ disable switch; paid/ollama protection; no secret leakage; unchanged eval defaul
 **Not live-tested** (no quota spent): real Gemini/Groq/OpenRouter responses, real 429/Retry-After formats,
 real SSE framing of failures inside an HTTP-200 stream (those are not detected), and real timeout behaviour
 of httpx against a slow provider. `status: ready` is credentials-only.
+
+## Live verification (2026-12-28)
+
+Real calls, one generation each, free models only (details and evidence:
+[LIVE_PROVIDER_VERIFICATION_REPORT.md](LIVE_PROVIDER_VERIFICATION_REPORT.md)).
+
+- Groq `openai/gpt-oss-120b`: HTTP 200, answer returned (1.9 s with `max_tokens` 256).
+- Gemini `gemini-3.6-flash`: 20 s timeout once, then HTTP 200 at 23.8 s. The playground default timeout is 45 s.
+- OpenRouter `google/gemma-4-31b-it:free`: HTTP 429 "temporarily rate-limited" upstream. The model ID is accepted.
+- Gemini with an invalid key: **HTTP 400** `INVALID_ARGUMENT`. The adapter classifies it as `invalid_request`,
+  so it is NOT failed over. Known gap. Proposed fix: classify this 400 body as `authentication_error`
+  (needs approval).
+
+Live failover (real 429/5xx from a provider) was NOT RUN; scenarios are mocked and pass (109 tests).
+Deployed Render service: NOT verified (no access; owner action).
