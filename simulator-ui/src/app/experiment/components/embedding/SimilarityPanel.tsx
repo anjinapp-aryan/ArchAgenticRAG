@@ -23,48 +23,50 @@ export function SimilarityPanel({
   highlightedIndex = null,
   getChunkElementId,
 }: SimilarityPanelProps) {
+  const matches = similarities
+    .slice(0, EMBEDDING_CONSTANTS.SIMILARITY_TOP_N)
+    .filter(({ index }) => index < blocks.length && blocks[index]);
+
   return (
-    <div className="space-y-2">
-      <label className="text-sm font-medium">Top Matches</label>
+    <section className="space-y-2" aria-labelledby="top-matches-heading">
+      <h3 id="top-matches-heading" className="field-label">
+        Top matches
+      </h3>
       <div
-        className="rounded-lg border-2 border-dashed border-muted-foreground/25"
-        style={{ height: EMBEDDING_CONSTANTS.CHUNK_LIST_HEIGHT }}
+        className="h-[26rem] rounded-md border bg-background sm:h-[600px]"
       >
-        <ScrollArea className="h-full p-4">
+        <ScrollArea label="Top matches" className="h-full">
           {isLoading ? (
-            <div className="flex items-center justify-center h-full">
-              Searching… {/* Progress handled by parent */}
-            </div>
+            <p role="status" className="p-4 text-sm text-subtle">
+              Searching…
+            </p>
           ) : similarities.length > 0 && blocks.length > 0 ? (
-            <div className="space-y-2">
-              {similarities
-                .slice(0, EMBEDDING_CONSTANTS.SIMILARITY_TOP_N)
-                .filter(({ index }) => index < blocks.length && blocks[index])
-                .map(({ index, similarity }) => (
-                  <div
-                    key={index}
-                    id={getChunkElementId?.(index)}
-                    className={cn(
-                      "p-3 rounded-md bg-muted/50 hover:bg-muted/80 transition",
-                      highlightedIndex === index && "ring-2 ring-inset ring-primary/60"
-                    )}
-                  >
-                    <p className="text-sm">{blocks[index].text}</p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Chunk {index + 1} · Similarity {similarity.toFixed(4)}
-                    </p>
-                  </div>
-                ))}
-            </div>
+            <ol className="divide-y">
+              {matches.map(({ index, similarity }, rank) => (
+                <li
+                  key={index}
+                  id={getChunkElementId?.(index)}
+                  className={cn(
+                    "space-y-1 p-4 transition-colors",
+                    highlightedIndex === index && "bg-primary/10"
+                  )}
+                >
+                  <p className="text-sm">{blocks[index].text}</p>
+                  <p className="text-xs text-subtle">
+                    #{rank + 1} · Chunk {index + 1} · Similarity {similarity.toFixed(4)}
+                  </p>
+                </li>
+              ))}
+            </ol>
           ) : (
-            <div className="flex items-center justify-center h-full text-muted-foreground">
+            <p className="p-4 text-sm text-subtle">
               {blocks.length === 0
-                ? "No chunks yet. Add text in Text Splitting."
+                ? "No chunks yet. Add text in Text splitting."
                 : "Ask a question to see matches."}
-            </div>
+            </p>
           )}
         </ScrollArea>
       </div>
-    </div>
+    </section>
   );
 }

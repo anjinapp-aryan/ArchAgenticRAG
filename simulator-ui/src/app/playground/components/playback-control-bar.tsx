@@ -87,7 +87,7 @@ const STATUS_BADGE_CONFIG: Record<
 
 function getStepChipClassName(status: TraceStatus, isActive: boolean): string {
   const base =
-    "inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
+    "inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
   const activeRing = isActive
     ? " ring-2 ring-cyan-400 ring-offset-1 ring-offset-slate-950"
     : "";
@@ -107,16 +107,11 @@ function getStepChipClassName(status: TraceStatus, isActive: boolean): string {
   }
 }
 
-function getSourceDescription(source: ExecutionSource): string {
-  switch (source) {
-    case "demo":
-      return "Demo / Simulated — no backend call";
-    case "real":
-      return "Real Trace — synchronous replay, no backend re-execution";
-    default:
-      return "Static — structural topology only";
-  }
-}
+const SOURCE_DESCRIPTIONS: Record<ExecutionSource, string> = {
+  static: "How the pipeline is wired. Choose Demo to step through it, or run a question to replay the real trace.",
+  demo: "Simulated walk-through. Nothing is sent to the backend.",
+  real: "Replay of your last run, from the trace the backend returned.",
+};
 
 function safeJsonStringify(value: unknown): string {
   try {
@@ -149,6 +144,8 @@ export function PlaybackControlBar({
   onSelectNode,
 }: PlaybackControlBarProps) {
   const totalSteps = timeline.totalSteps;
+  /** The static diagram has nothing to play, so its transport is not shown. */
+  const hasTimeline = executionSource !== "static";
   const isDemoLoop = executionSource === "demo";
   const statusConfig = STATUS_BADGE_CONFIG[effectiveStatus] ?? STATUS_BADGE_CONFIG.idle;
   const isPlaying = effectiveStatus === "playing" && !isRunning;
@@ -164,30 +161,21 @@ export function PlaybackControlBar({
     isRunning ||
     (isDemoLoop ? totalSteps <= 1 : currentIndex >= totalSteps - 1);
 
-  const activeEdgesDisplay = !currentEvent
-    ? executionSource === "static"
-      ? "Unavailable"
-      : "None"
-    : currentEvent.activeEdgeIds.length > 0
-      ? `${currentEvent.activeEdgeIds.length} (${currentEvent.activeEdgeIds.join(", ")})`
-      : "None";
-
   const durationDisplay =
     currentEvent &&
     typeof currentEvent.durationMs === "number" &&
     Number.isFinite(currentEvent.durationMs) &&
     currentEvent.durationMs > 0
       ? `${currentEvent.durationMs.toFixed(1)} ms`
-      : "N/A";
+      : "Not timed";
 
-  const metadataKeys = currentEvent ? Object.keys(currentEvent.metadata ?? {}) : [];
 
   return (
     <div
       data-testid="playback-control-bar"
       role="region"
       aria-label="Execution playback controls"
-      className="rounded-xl border border-slate-800 bg-slate-950/95 p-3 text-slate-100 shadow-sm space-y-3"
+      className="rounded-xl border border-slate-800 bg-card p-3 text-slate-100 shadow-sm space-y-3"
     >
       {/* Top Bar: Source Switcher, Status Badge, Transport, Speed, Position */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -203,21 +191,21 @@ export function PlaybackControlBar({
               aria-pressed={executionSource === "static"}
               disabled={isRunning}
               onClick={() => onSelectSource("static")}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
                 executionSource === "static"
                   ? "bg-slate-700 text-white shadow-sm"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
               <Layers className="h-3 w-3" />
-              Static
+              Diagram
             </button>
             <button
               type="button"
               aria-pressed={executionSource === "demo"}
               disabled={!isDemoSupported || isRunning}
               onClick={() => onSelectSource("demo")}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-40 ${
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
                 executionSource === "demo"
                   ? "bg-cyan-500/25 text-cyan-200 border border-cyan-500/40"
                   : "text-slate-400 hover:text-slate-200"
@@ -231,33 +219,32 @@ export function PlaybackControlBar({
               aria-pressed={executionSource === "real"}
               disabled={!hasRealRun}
               onClick={() => onSelectSource("real")}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-40 ${
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
                 executionSource === "real"
                   ? "bg-emerald-500/25 text-emerald-200 border border-emerald-500/40"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
               <Activity className="h-3 w-3" />
-              Real
+              Last run
             </button>
           </div>
 
-          <span className="rounded-md border border-slate-800 bg-slate-900/70 px-2 py-0.5 text-[11px] text-slate-300">
-            {getSourceDescription(executionSource)}
-          </span>
-
+          {hasTimeline && (
           <span
             data-testid="playback-status-badge"
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusConfig.className}`}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusConfig.className}`}
           >
             {effectiveStatus === "completed" && <CheckCircle2 className="h-3 w-3" />}
             {effectiveStatus === "failed" && <XCircle className="h-3 w-3" />}
             {effectiveStatus === "cancelled" && <AlertTriangle className="h-3 w-3" />}
             {statusConfig.label}
           </span>
+          )}
         </div>
 
         {/* Transport + Speed + Position Counter */}
+        {hasTimeline && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900/90 p-0.5">
             <Button
@@ -290,7 +277,7 @@ export function PlaybackControlBar({
                 aria-label="Pause playback"
                 disabled={isRunning}
                 onClick={onPause}
-                className="h-7 bg-cyan-600 px-2.5 text-xs text-white hover:bg-cyan-500"
+                className="h-7 bg-primary px-2.5 text-xs text-primary-foreground hover:bg-primary/90"
               >
                 <Pause className="mr-1 h-3.5 w-3.5" />
                 Pause
@@ -303,7 +290,7 @@ export function PlaybackControlBar({
                 aria-label={isPaused ? "Resume playback" : "Play playback"}
                 disabled={totalSteps === 0 || isRunning}
                 onClick={onPlayOrResume}
-                className="h-7 bg-cyan-600 px-2.5 text-xs text-white hover:bg-cyan-500 disabled:opacity-40"
+                className="h-7 bg-primary px-2.5 text-xs text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
               >
                 <Play className="mr-1 h-3.5 w-3.5" />
                 {isPaused ? "Resume" : "Play"}
@@ -335,7 +322,7 @@ export function PlaybackControlBar({
                 aria-label={`Playback speed ${speed}x`}
                 aria-pressed={playbackSpeed === speed}
                 onClick={() => onChangeSpeed(speed)}
-                className={`rounded-md px-2 py-1 font-mono text-[11px] transition-colors ${
+                className={`rounded-md px-2 py-1 font-mono text-xs transition-colors ${
                   playbackSpeed === speed
                     ? "bg-slate-700 font-semibold text-cyan-300"
                     : "text-slate-400 hover:text-slate-200"
@@ -349,26 +336,30 @@ export function PlaybackControlBar({
           {/* Position Counter */}
           <span
             data-testid="playback-position"
-            className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-200"
+            className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-xs text-slate-200"
           >
             {totalSteps > 0 ? Math.max(1, currentIndex + 1) : 0} / {totalSteps}
           </span>
         </div>
+        )}
       </div>
 
-      {prefersReducedMotion && (
+      <p className="text-sm text-subtle">{SOURCE_DESCRIPTIONS[executionSource]}</p>
+
+      {hasTimeline && prefersReducedMotion && (
         <div
           role="note"
-          className="flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-200"
+          className="flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-200"
         >
           <Info className="h-3.5 w-3.5 shrink-0" />
           <span>
-            Reduced motion preference detected — auto-play timer is disabled; use Step, Scrubber, or Arrow keys to navigate.
+            Your system asks for reduced motion, so playback does not run by itself. Use the step buttons or arrow keys.
           </span>
         </div>
       )}
 
       {/* Timeline Scrubber & Clickable Step Strip */}
+      {hasTimeline && (
       <div data-testid="playback-scrubber" className="space-y-2">
         <div className="flex items-center gap-3">
           <input
@@ -379,7 +370,7 @@ export function PlaybackControlBar({
             disabled={totalSteps === 0 || isRunning}
             onChange={(e) => onSeek(Number(e.target.value))}
             aria-label="Seek execution timeline"
-            className="h-1.5 w-full cursor-pointer accent-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+            className="h-6 w-full cursor-pointer accent-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
           />
         </div>
 
@@ -396,10 +387,10 @@ export function PlaybackControlBar({
                   onClick={() => onSeek(idx)}
                   className={getStepChipClassName(ev.status, isActive)}
                 >
-                  <span className="font-mono text-[10px] opacity-80">#{idx + 1}</span>
+                  <span className="font-mono text-xs opacity-80">#{idx + 1}</span>
                   <span className="whitespace-nowrap">{ev.label}</span>
                   {typeof ev.durationMs === "number" && ev.durationMs > 0 && (
-                    <span className="font-mono text-[10px] opacity-75">
+                    <span className="font-mono text-xs opacity-75">
                       {ev.durationMs.toFixed(0)}ms
                     </span>
                   )}
@@ -410,7 +401,10 @@ export function PlaybackControlBar({
         )}
       </div>
 
+      )}
+
       {/* Normalized Event Inspector */}
+      {(hasTimeline || isRunning) && (
       <div
         data-testid="event-inspector-panel"
         className="rounded-lg border border-slate-800/90 bg-slate-900/75 p-2.5 text-xs"
@@ -419,154 +413,89 @@ export function PlaybackControlBar({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-cyan-200">
+                <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono text-xs font-semibold text-cyan-200">
                   #{currentEvent.sequenceNumber + 1}
                 </span>
                 <span className="font-semibold text-slate-100">
                   {currentEvent.label}
                 </span>
-                <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                  {currentEvent.eventType}
-                </span>
-                <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] uppercase text-slate-300">
-                  {currentEvent.status}
-                </span>
+                <span className="text-xs text-subtle">{currentEvent.status}</span>
                 {currentEvent.decision && (
-                  <span className="rounded border border-purple-500/40 bg-purple-500/15 px-1.5 py-0.5 font-mono text-[10px] text-purple-200">
+                  <span className="rounded border border-purple-500/40 bg-purple-500/15 px-1.5 py-0.5 font-mono text-xs text-purple-200">
                     Decision: {currentEvent.decision}
                   </span>
                 )}
                 {currentEvent.iteration !== null && (
-                  <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                    Iter {currentEvent.iteration}
+                  <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-xs text-slate-300">
+                    Iteration {currentEvent.iteration}
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-3 text-[11px] text-slate-400">
+              <div className="flex items-center gap-3 text-xs text-slate-400">
                 <span className="inline-flex items-center gap-1 font-mono">
                   <Clock className="h-3 w-3" />
                   {durationDisplay}
                 </span>
-                <span>
-                  {currentEvent.architecture.toUpperCase()} ·{" "}
-                  {currentEvent.sourceMode === "demo" ? "Demo (Simulated)" : "Real Trace"}
-                </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3 text-[11px]">
-              <div className="space-y-0.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  Event Type / Sequence # / Architecture
-                </div>
-                <div className="text-slate-200">
-                  <span className="font-mono">{currentEvent.eventType}</span> · #
-                  {currentEvent.sequenceNumber + 1} · {currentEvent.architecture} (
-                  {currentEvent.sourceMode})
-                </div>
+            <dl className="grid gap-x-6 gap-y-3 text-sm md:grid-cols-3">
+              <div>
+                <dt className="text-xs text-muted-foreground">Input</dt>
+                <dd className="mt-0.5 break-words">{currentEvent.inputSummary ?? "Not recorded"}</dd>
               </div>
-
-              <div className="space-y-0.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  Status / Duration / Timestamp
-                </div>
-                <div className="text-slate-200">
-                  <span className="font-mono">{currentEvent.status}</span> ·{" "}
-                  <span className="font-mono">{durationDisplay}</span> ·{" "}
-                  <span className="text-slate-400">
-                    {currentEvent.timestamp ?? "N/A (not emitted by backend)"}
-                  </span>
-                </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Output</dt>
+                <dd className="mt-0.5 break-words">{currentEvent.outputSummary ?? "Not recorded"}</dd>
               </div>
-
-              <div className="space-y-0.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  Active Edges
-                </div>
-                <div className="font-mono text-slate-200 break-words">
-                  {activeEdgesDisplay}
-                </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Components</dt>
+                <dd className="mt-1 flex flex-wrap gap-1.5">
+                  {currentEvent.activeNodeIds.length === 0 && "None"}
+                  {currentEvent.activeNodeIds.map((nodeId) => (
+                    <button
+                      key={nodeId}
+                      type="button"
+                      onClick={() => onSelectNode?.(nodeId)}
+                      className="min-h-6 rounded border border-primary/40 bg-primary/10 px-2 text-xs font-medium text-primary hover:bg-primary/20"
+                    >
+                      {nodeLabelById[nodeId] ?? nodeId}
+                    </button>
+                  ))}
+                </dd>
               </div>
+            </dl>
 
-              <div className="space-y-0.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  Active Nodes
-                </div>
-                {currentEvent.activeNodeIds.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {currentEvent.activeNodeIds.map((nodeId) => (
-                      <button
-                        key={nodeId}
-                        type="button"
-                        onClick={() => onSelectNode?.(nodeId)}
-                        className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/25"
-                      >
-                        {nodeLabelById[nodeId] ?? nodeId}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-slate-400">None</span>
-                )}
-              </div>
+            {currentEvent.errorSummary && (
+              <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {currentEvent.errorSummary}
+              </p>
+            )}
 
-              <div className="space-y-0.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  Input Summary
-                </div>
-                <div className="text-slate-200 break-words">
-                  {currentEvent.inputSummary ?? "N/A"}
-                </div>
-              </div>
-
-              <div className="space-y-0.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  Output Summary
-                </div>
-                <div className="text-slate-200 break-words">
-                  {currentEvent.outputSummary ?? "N/A"}
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-0.5 text-[11px]">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                Error Information
-              </div>
-              {currentEvent.errorSummary ? (
-                <div className="rounded border border-red-500/40 bg-red-500/15 px-2 py-1 text-red-200">
-                  {currentEvent.errorSummary}
-                </div>
-              ) : (
-                <div className="text-slate-400">None</div>
-              )}
-            </div>
-
-            <details className="rounded border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 text-[11px]">
+            <details className="rounded border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 text-xs">
               <summary className="cursor-pointer font-medium text-slate-300 hover:text-white">
-                Inspect Normalized Event &amp; Metadata JSON
+                Raw event data
               </summary>
               <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
                 <div className="space-y-1">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                    Metadata{" "}
-                    {metadataKeys.length === 0 ? "(empty {})" : `(${metadataKeys.length} keys)`}
+                  <div className="text-xs text-slate-400">
+                    Metadata
                   </div>
-                  <pre className="max-h-40 overflow-auto rounded bg-slate-900 p-2 font-mono text-[10px] text-slate-300">
+                  <pre className="max-h-40 overflow-auto rounded bg-slate-900 p-2 font-mono text-xs text-slate-300">
                     {safeJsonStringify(currentEvent.metadata ?? {})}
                   </pre>
                 </div>
                 <div className="space-y-1">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                    Raw Trace Event
+                  <div className="text-xs text-slate-400">
+                    Trace event
                   </div>
                   {currentEvent.rawTraceEvent ? (
-                    <pre className="max-h-40 overflow-auto rounded bg-slate-900 p-2 font-mono text-[10px] text-slate-300">
+                    <pre className="max-h-40 overflow-auto rounded bg-slate-900 p-2 font-mono text-xs text-slate-300">
                       {safeJsonStringify(currentEvent.rawTraceEvent)}
                     </pre>
                   ) : (
-                    <div className="rounded bg-slate-900 p-2 text-[10px] text-slate-400">
-                      Unavailable (simulated demo event — no backend trace payload)
+                    <div className="rounded bg-slate-900 p-2 text-xs text-slate-400">
+                      A demo step has no backend trace.
                     </div>
                   )}
                 </div>
@@ -574,18 +503,17 @@ export function PlaybackControlBar({
             </details>
           </div>
         ) : (
-          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+          <div className="flex items-center gap-2 text-xs text-slate-400">
             <Info className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <span>
-              {executionSource === "static"
-                ? "Static topology preview — no backend query is running. Switch to Demo for simulated step-by-step playback, or run a query to replay a Real trace."
-                : isRunning
-                  ? "Executing live query — playback timeline will populate when trace events arrive."
-                  : `No trace events available (${statusConfig.label}).`}
+              {isRunning
+                ? "Running. Steps appear when the trace arrives."
+                : `No trace events available (${statusConfig.label}).`}
             </span>
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

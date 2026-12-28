@@ -461,7 +461,7 @@ export function ModularRagLaneGuides({
           center
           zIndexRange={[2, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-indigo-400/40 bg-slate-950/75 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.11em] text-indigo-300/85">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-indigo-400/40 bg-slate-950/75 px-2 py-0.5 text-[11px] font-medium text-indigo-300/85">
             {MODULAR_BAY_LABELS.ingestion.title}
           </div>
         </Html>
@@ -496,7 +496,7 @@ export function ModularRagLaneGuides({
           center
           zIndexRange={[2, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/40 bg-slate-950/75 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.11em] text-purple-300/85">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/40 bg-slate-950/75 px-2 py-0.5 text-[11px] font-medium text-purple-300/85">
             {MODULAR_BAY_LABELS.embedding.title}
           </div>
         </Html>
@@ -531,7 +531,7 @@ export function ModularRagLaneGuides({
           center
           zIndexRange={[2, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-cyan-400/40 bg-slate-950/75 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.11em] text-cyan-300/85">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-cyan-400/40 bg-slate-950/75 px-2 py-0.5 text-[11px] font-medium text-cyan-300/85">
             {MODULAR_BAY_LABELS.query.title}
             {!transformEnabled ? " · TX OFF" : ""}
           </div>
@@ -634,7 +634,7 @@ export function ModularRagLaneGuides({
           center
           zIndexRange={[2, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-sky-400/45 bg-slate-950/75 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.11em] text-sky-300/90">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-sky-400/45 bg-slate-950/75 px-2 py-0.5 text-[11px] font-medium text-sky-300/90">
             {MODULAR_BAY_LABELS.retrieval.title}
           </div>
         </Html>
@@ -710,7 +710,7 @@ export function ModularRagLaneGuides({
           zIndexRange={[2, 0]}
         >
           <div
-            className={`pointer-events-none select-none whitespace-nowrap rounded border bg-slate-950/75 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.11em] ${
+            className={`pointer-events-none select-none whitespace-nowrap rounded border bg-slate-950/75 px-2 py-0.5 text-[11px] font-medium ${
               rerankerEnabled
                 ? "border-pink-400/45 text-pink-300/90"
                 : "border-slate-500/40 text-slate-400/80"
@@ -751,7 +751,7 @@ export function ModularRagLaneGuides({
           center
           zIndexRange={[2, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-emerald-400/40 bg-slate-950/75 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.11em] text-emerald-300/85">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-emerald-400/40 bg-slate-950/75 px-2 py-0.5 text-[11px] font-medium text-emerald-300/85">
             {MODULAR_BAY_LABELS.context_generation.title}
           </div>
         </Html>

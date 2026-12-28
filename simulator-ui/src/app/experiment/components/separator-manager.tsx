@@ -1,28 +1,12 @@
 "use client";
 import { useState } from "react";
-import { HelpCircle, Plus, RotateCcw, X } from "lucide-react";
+import { Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { useTextSplittingStore } from "@/app/stores/experiment/text-splitting-store";
-import {
-  FIXED_SEPARATOR_PRESETS,
-  Separator,
-} from "../types/text-splitting";
+import { FIXED_SEPARATOR_PRESETS } from "../types/text-splitting";
 import { createCustomSeparator } from "@/app/utils/separators";
 import { cn } from "@/lib/utils";
-
-const CUSTOM_CHIP_CLASS = "bg-gray-200 text-gray-700";
-
-const getChipClassName = (separator: Separator) =>
-  separator.style
-    ? `${separator.style.bg} ${separator.style.text}`
-    : CUSTOM_CHIP_CLASS;
 
 export function SeparatorManager() {
   const {
@@ -74,122 +58,112 @@ export function SeparatorManager() {
   };
 
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-      <label className="text-sm font-medium flex items-center gap-2">
-        {isFixed ? "Separator" : "Separators"}
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger>
-              <HelpCircle className="h-4 w-4 text-muted-foreground" />
-            </TooltipTrigger>
-            <TooltipContent>
-              <p className="mb-2">
-                {isFixed
-                  ? "Text is cut only here. Pick one."
-                  : "Where text can be cut, tried in order. New ones go last."}
-              </p>
-              <span className="font-mono">¶ = line break</span>
-              <br />
-              <span className="font-mono">␣ = space</span>
-              <br />
-              <span className="font-mono">Type \n for a line break</span>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      </label>
+    <div className="space-y-3">
+      <div className="flex flex-col gap-1">
+        <p id="separator-heading" className="field-label">
+          {isFixed ? "Separator" : "Separators"}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {isFixed
+            ? "Text is cut only here. Pick one."
+            : "Where text can be cut, tried in order. New ones go last."}{" "}
+          <span className="font-mono">¶ line break</span>
+          {" · "}
+          <span className="font-mono">␣ space</span>
+          {" · "}
+          Type <span className="font-mono">\n</span> for a line break.
+        </p>
+      </div>
 
-      {isFixed ? (
-        <div
-          role="radiogroup"
-          aria-label="Separator"
-          className="flex flex-wrap items-center gap-2"
-        >
-          {fixedOptions.map((separator) => {
-            const isSelected = separator.char === fixedSeparator.char;
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        {isFixed ? (
+          <div
+            role="radiogroup"
+            aria-labelledby="separator-heading"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {fixedOptions.map((separator) => {
+              const isSelected = separator.char === fixedSeparator.char;
 
-            return (
-              <button
+              return (
+                <button
+                  key={separator.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  aria-label={`Cut at ${separator.display}`}
+                  onClick={() => setFixedSeparator(separator)}
+                  className={cn(
+                    "h-8 rounded-md border px-3 font-mono text-xs transition-colors",
+                    isSelected
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-input text-subtle hover:border-foreground/40 hover:text-foreground"
+                  )}
+                >
+                  {separator.display}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <ul
+            aria-labelledby="separator-heading"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {recursiveSeparators.map((separator) => (
+              <li
                 key={separator.id}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                aria-label={`Cut at ${separator.display}`}
-                onClick={() => setFixedSeparator(separator)}
-                className={cn(
-                  "rounded px-2 py-1 font-mono text-xs transition",
-                  getChipClassName(separator),
-                  isSelected
-                    ? "ring-2 ring-primary/60 ring-offset-1"
-                    : "opacity-50 hover:opacity-100"
-                )}
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-input pl-3 pr-1 font-mono text-xs text-foreground"
               >
                 {separator.display}
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <ul
-          aria-label="Separators"
-          className="flex flex-wrap items-center gap-2"
-        >
-          {recursiveSeparators.map((separator) => (
-            <li
-              key={separator.id}
-              className={cn(
-                "inline-flex items-center gap-1 rounded py-1 pl-2 pr-1 font-mono text-xs",
-                getChipClassName(separator)
-              )}
-            >
-              {separator.display}
-              <button
-                type="button"
-                onClick={() => removeRecursiveSeparator(separator.char)}
-                disabled={recursiveSeparators.length <= 1}
-                aria-label={`Remove ${separator.display} separator`}
-                className="rounded p-0.5 hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+                <button
+                  type="button"
+                  onClick={() => removeRecursiveSeparator(separator.char)}
+                  disabled={recursiveSeparators.length <= 1}
+                  aria-label={`Remove ${separator.display} separator`}
+                  className="rounded p-1 text-subtle hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
 
-      <div className="flex items-center gap-2">
-        <Input
-          value={customInput}
-          onChange={(e) => setCustomInput(e.target.value)}
-          onKeyDown={handleCustomKeyDown}
-          placeholder="e.g. 。 or \n"
-          aria-label={isFixed ? "Custom separator" : "New separator"}
-          className="h-8 w-32 font-mono text-xs"
-        />
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8"
-          onClick={handleAddCustom}
-          disabled={!customInput}
-        >
-          {isFixed ? (
-            "Use"
-          ) : (
-            <>
-              <Plus className="h-3.5 w-3.5" />
-              Add
-            </>
-          )}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-8 text-muted-foreground"
-          onClick={isFixed ? resetFixedSeparator : resetRecursiveSeparators}
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Reset
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            value={customInput}
+            onChange={(e) => setCustomInput(e.target.value)}
+            onKeyDown={handleCustomKeyDown}
+            placeholder="e.g. 。 or \n"
+            aria-label={isFixed ? "Custom separator" : "New separator"}
+            className="h-8 w-32 font-mono text-xs"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleAddCustom}
+            disabled={!customInput}
+          >
+            {isFixed ? (
+              "Use"
+            ) : (
+              <>
+                <Plus className="h-3.5 w-3.5" />
+                Add
+              </>
+            )}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-subtle"
+            onClick={isFixed ? resetFixedSeparator : resetRecursiveSeparators}
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </Button>
+        </div>
       </div>
     </div>
   );

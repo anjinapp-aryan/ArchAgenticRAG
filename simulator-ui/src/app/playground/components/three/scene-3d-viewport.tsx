@@ -1028,25 +1028,17 @@ export function Scene3DViewport({
         onFallbackTo2D(message || "3D renderer encountered an error.")
       }
     >
-      <div className="overflow-hidden rounded-lg border border-slate-800 bg-[#070b14] text-slate-100">
+      <div className="overflow-hidden rounded-lg border border-slate-800 bg-background text-slate-100">
         {/* Top Toolbar */}
         <div className="space-y-2 border-b border-slate-800/80 bg-slate-950/90 px-3 py-2 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-0.5 font-semibold text-cyan-300">
+              <span className="inline-flex items-center gap-1.5 text-sm font-medium">
                 <Box className="h-3.5 w-3.5" />
-                3D Studio · {plan.metadata.name}
+                {plan.metadata.name}
               </span>
-              {isNaive3d && (
-                <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-300">
-                  Two-Lane · 9 Nodes · Shared Embedding
-                </span>
-              )}
               {isAdvanced3d && (
                 <>
-                  <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-300">
-                    Hybrid · 11 Nodes · Client RRF
-                  </span>
                   {onToggleAdvancedReranker ? (
                     <button
                       type="button"
@@ -1058,9 +1050,9 @@ export function Scene3DViewport({
                           ? "Cannot toggle reranker during active run"
                           : "Toggle optional experimental cross-encoder reranker"
                       }
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                         advancedRerankerEnabled
-                          ? "border-pink-500/50 bg-pink-500/15 text-pink-300 hover:bg-pink-500/25"
+                          ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
                           : "border-slate-600/70 bg-slate-800/80 text-slate-300 hover:bg-slate-700/80"
                       } ${isRunning ? "cursor-not-allowed opacity-60" : ""}`}
                     >
@@ -1070,9 +1062,9 @@ export function Scene3DViewport({
                     </button>
                   ) : (
                     <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                         advancedRerankerEnabled
-                          ? "border-pink-500/50 bg-pink-500/15 text-pink-300"
+                          ? "border-primary/40 bg-primary/10 text-primary"
                           : "border-slate-600/70 bg-slate-800/80 text-slate-300"
                       }`}
                     >
@@ -1085,21 +1077,18 @@ export function Scene3DViewport({
               )}
               {isModular3d && normalizedModularConfig && (
                 <>
-                  <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-300">
-                    Composable · 13 Nodes · 6 Bays
-                  </span>
-                  <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-sky-300">
+                  <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-subtle">
                     Retriever: {normalizedModularConfig.retriever}
                   </span>
                   {normalizedModularConfig.queryTransform !== "none" && (
-                    <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
+                    <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-subtle">
                       Transform: {normalizedModularConfig.queryTransform}
                     </span>
                   )}
                   <span
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                       normalizedModularConfig.reranker !== "none"
-                        ? "border-pink-500/50 bg-pink-500/15 text-pink-300"
+                        ? "border-primary/40 bg-primary/10 text-primary"
                         : "border-slate-600/70 bg-slate-800/80 text-slate-300"
                     }`}
                   >
@@ -1113,19 +1102,16 @@ export function Scene3DViewport({
               )}
               {isGraph3d && normalizedGraphConfig && (
                 <>
-                  <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-300">
-                    KG + 10 Stages
-                  </span>
-                  <span className="rounded-full border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-300">
+                  <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-subtle">
                     Extractor: {normalizedGraphConfig.extractor}
                   </span>
-                  <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
+                  <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-subtle">
                     Hops: {normalizedGraphConfig.hops}
                   </span>
                   <span
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                       normalizedGraphConfig.hybridBackfill
-                        ? "border-pink-500/50 bg-pink-500/15 text-pink-300"
+                        ? "border-primary/40 bg-primary/10 text-primary"
                         : "border-slate-600/70 bg-slate-800/80 text-slate-300"
                     }`}
                   >
@@ -1135,64 +1121,53 @@ export function Scene3DViewport({
               )}
               {isAgentic3d && normalizedAgenticConfig && (
                 <>
-                  <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-300">
-                    StateGraph · 9 Nodes · Bounded Loop
+                  <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-subtle">
+                    Max iterations: {normalizedAgenticConfig.maxIterations}
                   </span>
-                  <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-300">
-                    max_iter={normalizedAgenticConfig.maxIterations}
+                  <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-subtle">
+                    Max LLM calls: {normalizedAgenticConfig.maxLlmCalls}
                   </span>
-                  <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
-                    budget={normalizedAgenticConfig.maxLlmCalls} calls
-                  </span>
-                  <span className="rounded-full border border-slate-600/70 bg-slate-800/80 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-300">
-                    rec_limit={getAgenticRecursionLimit(normalizedAgenticConfig.maxIterations)}
+                  <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-subtle">
+                    Recursion limit: {getAgenticRecursionLimit(normalizedAgenticConfig.maxIterations)}
                   </span>
                 </>
-              )}
-              {executionSource === "static" && (
-                <span
-                  data-testid="execution-source-badge"
-                  className="rounded-full border border-slate-600/70 bg-slate-800/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-300"
-                >
-                  STATIC ARCHITECTURE
-                </span>
               )}
               {executionSource === "demo" && isDemoCapable && (
                 <span
                   data-testid="execution-source-badge"
-                  className="rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300"
+                  className="rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold  text-amber-300"
                 >
-                  DEMO / SIMULATED
+                  Simulated
                 </span>
               )}
               {executionSource === "real" && hasRealRun && (
                 isRunning ? (
                   <span
                     data-testid="execution-source-badge"
-                    className="rounded-full border border-cyan-500/50 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-cyan-300"
+                    className="rounded-full border border-cyan-500/50 bg-cyan-500/15 px-2 py-0.5 text-[11px] font-semibold  text-cyan-300"
                   >
-                    REAL EXECUTION · RUNNING
+                    Running
                   </span>
                 ) : effectivePlaybackStatus === "cancelled" ? (
                   <span
                     data-testid="execution-source-badge"
-                    className="rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300"
+                    className="rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold  text-amber-300"
                   >
-                    REAL EXECUTION · CANCELLED
+                    Cancelled
                   </span>
                 ) : executionError ? (
                   <span
                     data-testid="execution-source-badge"
-                    className="rounded-full border border-red-500/50 bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-300"
+                    className="rounded-full border border-red-500/50 bg-red-500/15 px-2 py-0.5 text-[11px] font-semibold  text-red-300"
                   >
-                    REAL EXECUTION · ERROR
+                    Failed
                   </span>
                 ) : (
                   <span
                     data-testid="execution-source-badge"
-                    className="rounded-full border border-emerald-500/50 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300"
+                    className="rounded-full border border-emerald-500/50 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold  text-emerald-300"
                   >
-                    REAL EXECUTION
+                    Last run
                   </span>
                 )
               )}
@@ -1518,7 +1493,7 @@ export function Scene3DViewport({
                 )}
               </div>
 
-              <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
+              <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
                 <span>
                   {effectiveGraphPayload
                     ? `${graphFilterResult.visibleNodeIds.size}/${effectiveGraphPayload.nodes.length} entities · ${graphFilterResult.visibleEdgeKeys.size}/${effectiveGraphPayload.edges.length} edges`
@@ -1609,7 +1584,7 @@ export function Scene3DViewport({
             )}
 
             {/* Subtle legend & camera hint */}
-            <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+            <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <div className="flex flex-wrap items-center gap-2.5 rounded-md border border-slate-800/80 bg-slate-950/80 px-2.5 py-1 text-slate-300 backdrop-blur-sm">
                 {isAgentic3d ? (
                   <>
@@ -1800,11 +1775,12 @@ export function Scene3DViewport({
           {/* Synchronized Component Inspector */}
           <aside
             aria-label="Component Inspector"
+            tabIndex={0}
             className="flex flex-col justify-between gap-3 border-t border-slate-800/80 bg-slate-950/95 p-3.5 text-xs lg:border-l lg:border-t-0 lg:max-h-[460px] lg:overflow-y-auto"
           >
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                <span className="text-xs font-medium text-slate-400">
                   {selectedGraphEntity
                     ? "Entity Inspector"
                     : selectedGraphEdge
@@ -1818,7 +1794,7 @@ export function Scene3DViewport({
                   <button
                     type="button"
                     onClick={onDeselect}
-                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                     aria-label="Clear selection"
                   >
                     <X className="h-3 w-3" />
@@ -1870,18 +1846,18 @@ export function Scene3DViewport({
                       </h4>
                     </div>
                     {selectedNode.sublabel && (
-                      <p className="mt-0.5 font-mono text-[10px] text-cyan-300">
+                      <p className="mt-0.5 font-mono text-[11px] text-cyan-300">
                         {selectedNode.sublabel}
                       </p>
                     )}
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] uppercase text-slate-300">
+                      <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] uppercase text-slate-300">
                         {selectedNode.category}
                       </span>
                       {bayInfo && moduleGroup && (
                         <span
                           title={bayInfo.subtitle}
-                          className="rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                          className="rounded border px-1.5 py-0.5 text-[11px] font-medium"
                           style={{
                             borderColor: `${MODULAR_MODULE_COLORS[moduleGroup]}66`,
                             backgroundColor: `${MODULAR_MODULE_COLORS[moduleGroup]}1f`,
@@ -1894,7 +1870,7 @@ export function Scene3DViewport({
                       {!isModularNode && selectedNode.lane && (
                         <span
                           title={LANE_LABELS[selectedNode.lane]}
-                          className="rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                          className="rounded border px-1.5 py-0.5 text-[11px] font-medium"
                           style={{
                             borderColor: `${LANE_COLORS[selectedNode.lane]}66`,
                             backgroundColor: `${LANE_COLORS[selectedNode.lane]}1f`,
@@ -1907,7 +1883,7 @@ export function Scene3DViewport({
                       {isModularNode && (
                         <>
                           <span
-                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${
                               selectedNode.metadata?.optional
                                 ? "border-indigo-500/40 bg-indigo-500/10 text-indigo-300"
                                 : "border-slate-600/70 bg-slate-800/70 text-slate-300"
@@ -1916,7 +1892,7 @@ export function Scene3DViewport({
                             {selectedNode.metadata?.optional ? "Optional" : "Mandatory"}
                           </span>
                           <span
-                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${
                               selectedNode.metadata?.enabled === false
                                 ? "border-slate-600/70 bg-slate-800/80 text-slate-400"
                                 : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
@@ -1925,7 +1901,7 @@ export function Scene3DViewport({
                             {selectedNode.metadata?.enabled === false ? "Disabled" : "Enabled"}
                           </span>
                           <span
-                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${
                               selectedNode.metadata?.configurable
                                 ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
                                 : "border-slate-700 bg-slate-900 text-slate-400"
@@ -1934,7 +1910,7 @@ export function Scene3DViewport({
                             {selectedNode.metadata?.configurable ? "Configurable" : "Fixed"}
                           </span>
                           {selectedNode.metadata?.experimental === true && (
-                            <span className="rounded border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                            <span className="rounded border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">
                               Experimental
                             </span>
                           )}
@@ -1942,7 +1918,7 @@ export function Scene3DViewport({
                       )}
                       {selectedNodeStatusDisplay && (
                         <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${selectedNodeStatusDisplay.className}`}
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${selectedNodeStatusDisplay.className}`}
                         >
                           {selectedNodeStatusDisplay.label}
                         </span>
@@ -1993,14 +1969,14 @@ export function Scene3DViewport({
                       return (
                         <div
                           data-testid="agentic-branch-inspector"
-                          className="space-y-2 rounded-md border border-amber-500/35 bg-amber-950/20 p-2.5 text-[10px]"
+                          className="space-y-2 rounded-md border border-amber-500/35 bg-amber-950/20 p-2.5 text-[11px]"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wide text-amber-300">
+                            <span className="flex items-center gap-1.5 font-semibold  text-amber-300">
                               <GitBranch className="h-3 w-3 shrink-0" />
                               Conditional Routing &amp; Branch Inspector
                             </span>
-                            <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
+                            <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
                               {hasTrace
                                 ? executionSource === "demo"
                                   ? "Demo trace"
@@ -2016,7 +1992,7 @@ export function Scene3DViewport({
                           </div>
 
                           <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/70">
-                            <table className="w-full text-[10px]">
+                            <table className="w-full text-[11px]">
                               <tbody className="divide-y divide-slate-800/80">
                                 <tr>
                                   <td className="px-2 py-1 text-slate-400">
@@ -2057,7 +2033,7 @@ export function Scene3DViewport({
                           </div>
 
                           <div className="space-y-1">
-                            <div className="text-[9.5px] font-semibold uppercase tracking-wide text-slate-400">
+                            <div className="text-xs font-medium text-slate-400">
                               Outgoing Branches ({outgoingEdges.length})
                             </div>
                             {outgoingEdges.map((edge) => {
@@ -2081,7 +2057,7 @@ export function Scene3DViewport({
                                         }`}
                                     </span>
                                     <span
-                                      className={`shrink-0 rounded border px-1.5 py-0 text-[8.5px] font-mono uppercase ${
+                                      className={`shrink-0 rounded border px-1.5 py-0 text-[11px] font-mono uppercase ${
                                         !hasTrace
                                           ? "border-slate-700 bg-slate-800/80 text-slate-400"
                                           : taken
@@ -2097,7 +2073,7 @@ export function Scene3DViewport({
                                     </span>
                                   </div>
                                   {cond && (
-                                    <div className="mt-0.5 font-mono text-[9px] text-slate-400 break-words">
+                                    <div className="mt-0.5 font-mono text-[11px] text-slate-400 break-words">
                                       if: {cond}
                                     </div>
                                   )}
@@ -2106,7 +2082,7 @@ export function Scene3DViewport({
                             })}
                           </div>
 
-                          <p className="text-[9px] leading-snug text-slate-400">
+                          <p className="text-[11px] leading-snug text-slate-400">
                             Based strictly on emitted TraceEvent decisions; internal LLM chain-of-thought is not exposed.
                           </p>
                         </div>
@@ -2152,13 +2128,13 @@ export function Scene3DViewport({
                       return (
                         <div
                           data-testid="agentic-strategy-dispatch"
-                          className="space-y-2 rounded-md border border-purple-500/35 bg-purple-950/20 p-2.5 text-[10px]"
+                          className="space-y-2 rounded-md border border-purple-500/35 bg-purple-950/20 p-2.5 text-[11px]"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold uppercase tracking-wide text-purple-300">
+                            <span className="font-semibold  text-purple-300">
                               Strategy Action Dispatch
                             </span>
-                            <span className="rounded border border-purple-500/40 bg-purple-500/10 px-1.5 py-0.5 font-mono text-[9px] text-purple-200">
+                            <span className="rounded border border-purple-500/40 bg-purple-500/10 px-1.5 py-0.5 font-mono text-[11px] text-purple-200">
                               {chosenStrategy ?? "Pending"}
                             </span>
                           </div>
@@ -2182,7 +2158,7 @@ export function Scene3DViewport({
                                     <span className="font-mono font-semibold">
                                       {action.shortLabel}
                                     </span>
-                                    <span className="text-[9px]">
+                                    <span className="text-[11px]">
                                       {isCurrent
                                         ? "Active Action"
                                         : wasUsed
@@ -2190,7 +2166,7 @@ export function Scene3DViewport({
                                         : action.label}
                                     </span>
                                   </div>
-                                  <div className="mt-0.5 text-[9px] text-slate-400">
+                                  <div className="mt-0.5 text-[11px] text-slate-400">
                                     {action.description}
                                   </div>
                                 </div>
@@ -2213,7 +2189,7 @@ export function Scene3DViewport({
                             </div>
                           </div>
 
-                          <p className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[9px] text-amber-200/90">
+                          <p className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px] text-amber-200/90">
                             No @tool registry in backend (fixed StrategyChoice literal dispatch)
                           </p>
                         </div>
@@ -2221,7 +2197,7 @@ export function Scene3DViewport({
                     })()}
 
                   {modularStatusNotes.length > 0 && (
-                    <div className="space-y-1 rounded-md border border-amber-500/35 bg-amber-500/10 p-2 text-[10px] leading-snug text-amber-200/90">
+                    <div className="space-y-1 rounded-md border border-amber-500/35 bg-amber-500/10 p-2 text-[11px] leading-snug text-amber-200/90">
                       <div className="flex items-center gap-1.5 font-medium text-amber-300">
                         <AlertTriangle className="h-3 w-3 shrink-0" />
                         Backend Notes
@@ -2235,7 +2211,7 @@ export function Scene3DViewport({
                   )}
 
                   {nodeCompatWarnings.length > 0 && (
-                    <div className="space-y-1 rounded-md border border-amber-500/45 bg-amber-950/50 p-2 text-[10px] leading-snug text-amber-200">
+                    <div className="space-y-1 rounded-md border border-amber-500/45 bg-amber-950/50 p-2 text-[11px] leading-snug text-amber-200">
                       <div className="flex items-center gap-1.5 font-medium text-amber-300">
                         <AlertTriangle className="h-3 w-3 shrink-0" />
                         Compatibility Warning
@@ -2249,7 +2225,7 @@ export function Scene3DViewport({
                   )}
 
                   {isAdvanced3d && selectedNode.id === "reranker" && (
-                    <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[10px]">
+                    <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[11px]">
                       {onToggleAdvancedReranker && (
                         <Button
                           type="button"
@@ -2289,7 +2265,7 @@ export function Scene3DViewport({
                   {selectedNode.responsibilities &&
                     selectedNode.responsibilities.length > 0 && (
                       <div className="space-y-1">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        <p className="text-xs font-medium text-slate-400">
                           Responsibilities
                         </p>
                         <ul className="space-y-1 pl-3.5 text-[11px] leading-snug text-slate-300 list-disc">
@@ -2304,7 +2280,7 @@ export function Scene3DViewport({
                     Object.keys(selectedNode.configSummary).length > 0 && (
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                          <p className="text-xs font-medium text-slate-400">
                             Configuration
                           </p>
                           {isModularNode &&
@@ -2316,7 +2292,7 @@ export function Scene3DViewport({
                               return (
                                 <span
                                   data-testid="modular-config-status-tag"
-                                  className={`rounded border px-1.5 py-0.5 text-[9.5px] font-medium leading-none ${statusBadge.className}`}
+                                  className={`rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${statusBadge.className}`}
                                 >
                                   {statusBadge.label}
                                 </span>
@@ -2324,7 +2300,7 @@ export function Scene3DViewport({
                             })()}
                         </div>
                         <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
-                          <table className="w-full text-[10px]">
+                          <table className="w-full text-[11px]">
                             <tbody className="divide-y divide-slate-800/80">
                               {Object.entries(selectedNode.configSummary).map(
                                 ([key, value]) => (
@@ -2346,7 +2322,7 @@ export function Scene3DViewport({
 
                   <div className="space-y-2">
                     <div className="space-y-1">
-                      <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      <p className="flex items-center gap-1 text-xs font-medium text-slate-400">
                         <ArrowDownLeft className="h-3 w-3 text-indigo-400" />
                         Incoming Connections ({incomingEdges.length})
                       </p>
@@ -2357,14 +2333,14 @@ export function Scene3DViewport({
                               key={edge.id}
                               type="button"
                               onClick={() => onSelectEdge(edge.id)}
-                              className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                              className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[11px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                             >
                               <div className="font-medium">
                                 {nodeLabelById[edge.source] ?? edge.source} →{" "}
                                 {nodeLabelById[edge.target] ?? edge.target}
                               </div>
                               {(edge.label || edge.packetLabel) && (
-                                <div className="font-mono text-[9px] text-slate-400">
+                                <div className="font-mono text-[11px] text-slate-400">
                                   {edge.label ?? ""}
                                   {edge.label && edge.packetLabel ? " · " : ""}
                                   {edge.packetLabel ? `packet: ${edge.packetLabel}` : ""}
@@ -2374,12 +2350,12 @@ export function Scene3DViewport({
                           ))}
                         </div>
                       ) : (
-                        <p className="text-[10px] text-slate-400">None (entry node)</p>
+                        <p className="text-[11px] text-slate-400">None (entry node)</p>
                       )}
                     </div>
 
                     <div className="space-y-1">
-                      <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      <p className="flex items-center gap-1 text-xs font-medium text-slate-400">
                         <ArrowUpRight className="h-3 w-3 text-cyan-400" />
                         Outgoing Connections ({outgoingEdges.length})
                       </p>
@@ -2390,14 +2366,14 @@ export function Scene3DViewport({
                               key={edge.id}
                               type="button"
                               onClick={() => onSelectEdge(edge.id)}
-                              className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                              className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[11px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                             >
                               <div className="font-medium">
                                 {nodeLabelById[edge.source] ?? edge.source} →{" "}
                                 {nodeLabelById[edge.target] ?? edge.target}
                               </div>
                               {(edge.label || edge.packetLabel) && (
-                                <div className="font-mono text-[9px] text-slate-400">
+                                <div className="font-mono text-[11px] text-slate-400">
                                   {edge.label ?? ""}
                                   {edge.label && edge.packetLabel ? " · " : ""}
                                   {edge.packetLabel ? `packet: ${edge.packetLabel}` : ""}
@@ -2407,7 +2383,7 @@ export function Scene3DViewport({
                           ))}
                         </div>
                       ) : (
-                        <p className="text-[10px] text-slate-400">None (output node)</p>
+                        <p className="text-[11px] text-slate-400">None (output node)</p>
                       )}
                     </div>
                   </div>
@@ -2418,14 +2394,14 @@ export function Scene3DViewport({
                   <div className="text-sm font-semibold text-cyan-200">
                     Connection Selected
                   </div>
-                  <div className="rounded border border-slate-800 bg-slate-900/70 p-2 font-mono text-[10px] text-slate-200">
+                  <div className="rounded border border-slate-800 bg-slate-900/70 p-2 font-mono text-[11px] text-slate-200">
                     {nodeLabelById[selectedEdge.source] ?? selectedEdge.source} →{" "}
                     {nodeLabelById[selectedEdge.target] ?? selectedEdge.target}
                   </div>
                   {selectedEdge.lane && (
                     <span
                       title={LANE_LABELS[selectedEdge.lane]}
-                      className="inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                      className="inline-block rounded border px-1.5 py-0.5 text-[11px] font-medium"
                       style={{
                         borderColor: `${LANE_COLORS[selectedEdge.lane]}66`,
                         backgroundColor: `${LANE_COLORS[selectedEdge.lane]}1f`,
@@ -2436,7 +2412,7 @@ export function Scene3DViewport({
                     </span>
                   )}
                   <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
-                    <table className="w-full text-[10px]">
+                    <table className="w-full text-[11px]">
                       <tbody className="divide-y divide-slate-800/80">
                         {selectedEdge.semanticRole && (
                           <tr>
@@ -2503,15 +2479,15 @@ export function Scene3DViewport({
                       return (
                         <div
                           data-testid="agentic-edge-branch-inspector"
-                          className="space-y-2 rounded-md border border-amber-500/35 bg-amber-950/20 p-2.5 text-[10px]"
+                          className="space-y-2 rounded-md border border-amber-500/35 bg-amber-950/20 p-2.5 text-[11px]"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wide text-amber-300">
+                            <span className="flex items-center gap-1.5 font-semibold  text-amber-300">
                               <GitBranch className="h-3 w-3 shrink-0" />
                               Branch Inspector
                             </span>
                             <span
-                              className={`rounded border px-1.5 py-0.5 font-mono text-[9px] uppercase ${
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[11px] uppercase ${
                                 !hasTrace
                                   ? "border-slate-700 bg-slate-900 text-slate-400"
                                   : wasTaken
@@ -2527,12 +2503,12 @@ export function Scene3DViewport({
                             </span>
                           </div>
                           {conditionExpr && (
-                            <div className="rounded border border-slate-800 bg-slate-900/75 px-2 py-1 font-mono text-[9.5px] text-slate-200 break-words">
+                            <div className="rounded border border-slate-800 bg-slate-900/75 px-2 py-1 font-mono text-[11px] text-slate-200 break-words">
                               Condition: {conditionExpr}
                             </div>
                           )}
                           <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/70">
-                            <table className="w-full text-[10px]">
+                            <table className="w-full text-[11px]">
                               <tbody className="divide-y divide-slate-800/80">
                                 <tr>
                                   <td className="px-2 py-1 text-slate-400">
@@ -2563,7 +2539,7 @@ export function Scene3DViewport({
                               </tbody>
                             </table>
                           </div>
-                          <p className="text-[9px] leading-snug text-slate-400">
+                          <p className="text-[11px] leading-snug text-slate-400">
                             Based strictly on emitted TraceEvent decisions; internal LLM chain-of-thought is not exposed.
                           </p>
                         </div>
@@ -2606,18 +2582,18 @@ export function Scene3DViewport({
                           size="sm"
                           variant="outline"
                           onClick={() => handleFocusGraphEntity(selectedGraphEntity.id)}
-                          className="h-6 shrink-0 border-cyan-500/40 bg-cyan-500/10 px-2 text-[10px] text-cyan-200 hover:bg-cyan-500/20 hover:text-white"
+                          className="h-6 shrink-0 border-cyan-500/40 bg-cyan-500/10 px-2 text-[11px] text-cyan-200 hover:bg-cyan-500/20 hover:text-white"
                         >
                           <Crosshair className="mr-1 h-3 w-3" />
                           Focus Entity
                         </Button>
                       </div>
-                      <p className="font-mono text-[10px] text-slate-400 break-all">
+                      <p className="font-mono text-[11px] text-slate-400 break-all">
                         ID: {selectedGraphEntity.id}
                       </p>
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
                         <span
-                          className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                          className="rounded border px-1.5 py-0.5 text-[11px] font-semibold uppercase"
                           style={{
                             borderColor: `${entityColor}66`,
                             backgroundColor: `${entityColor}1f`,
@@ -2627,7 +2603,7 @@ export function Scene3DViewport({
                           {selectedGraphEntity.type}
                         </span>
                         <span
-                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${relevance.cls}`}
+                          className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${relevance.cls}`}
                         >
                           {relevance.label}
                         </span>
@@ -2635,7 +2611,7 @@ export function Scene3DViewport({
                     </div>
 
                     <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
-                      <table className="w-full text-[10px]">
+                      <table className="w-full text-[11px]">
                         <tbody className="divide-y divide-slate-800/80">
                           <tr>
                             <td className="px-2 py-1 text-slate-400">Match Score</td>
@@ -2671,7 +2647,7 @@ export function Scene3DViewport({
 
                     {selectedGraphEntity.description && (
                       <div className="space-y-1">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        <p className="text-xs font-medium text-slate-400">
                           Description
                         </p>
                         <p className="leading-relaxed text-[11px] text-slate-300">
@@ -2681,7 +2657,7 @@ export function Scene3DViewport({
                     )}
 
                     <div className="space-y-1">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      <p className="text-xs font-medium text-slate-400">
                         Associated Chunks ({selectedGraphEntity.chunk_ids.length})
                       </p>
                       {selectedGraphEntity.chunk_ids.length > 0 ? (
@@ -2689,20 +2665,20 @@ export function Scene3DViewport({
                           {selectedGraphEntity.chunk_ids.map((cid) => (
                             <span
                               key={cid}
-                              className="rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-300"
+                              className="rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-300"
                             >
                               {cid}
                             </span>
                           ))}
                         </div>
                       ) : (
-                        <p className="text-[10px] text-slate-400">None recorded</p>
+                        <p className="text-[11px] text-slate-400">None recorded</p>
                       )}
                     </div>
 
                     <div className="space-y-2">
                       <div className="space-y-1">
-                        <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        <p className="flex items-center gap-1 text-xs font-medium text-slate-400">
                           <ArrowDownLeft className="h-3 w-3 text-indigo-400" />
                           Incoming Relationships ({selectedGraphEntityEdges.incoming.length})
                         </p>
@@ -2715,11 +2691,11 @@ export function Scene3DViewport({
                                   key={edgeKey}
                                   type="button"
                                   onClick={() => onSelectGraphEdge?.(edgeKey)}
-                                  className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                                  className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[11px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                                 >
                                   <div className="font-medium">
                                     {graphNodeLabelById[edge.source] ?? edge.source}{" "}
-                                    <span className="font-mono text-[9px] text-cyan-300">
+                                    <span className="font-mono text-[11px] text-cyan-300">
                                       --[{edge.relation}]→
                                     </span>{" "}
                                     {selectedGraphEntity.label}
@@ -2729,12 +2705,12 @@ export function Scene3DViewport({
                             })}
                           </div>
                         ) : (
-                          <p className="text-[10px] text-slate-400">None</p>
+                          <p className="text-[11px] text-slate-400">None</p>
                         )}
                       </div>
 
                       <div className="space-y-1">
-                        <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        <p className="flex items-center gap-1 text-xs font-medium text-slate-400">
                           <ArrowUpRight className="h-3 w-3 text-cyan-400" />
                           Outgoing Relationships ({selectedGraphEntityEdges.outgoing.length})
                         </p>
@@ -2747,11 +2723,11 @@ export function Scene3DViewport({
                                   key={edgeKey}
                                   type="button"
                                   onClick={() => onSelectGraphEdge?.(edgeKey)}
-                                  className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                                  className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[11px] text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                                 >
                                   <div className="font-medium">
                                     {selectedGraphEntity.label}{" "}
-                                    <span className="font-mono text-[9px] text-cyan-300">
+                                    <span className="font-mono text-[11px] text-cyan-300">
                                       --[{edge.relation}]→
                                     </span>{" "}
                                     {graphNodeLabelById[edge.target] ?? edge.target}
@@ -2761,7 +2737,7 @@ export function Scene3DViewport({
                             })}
                           </div>
                         ) : (
-                          <p className="text-[10px] text-slate-400">None</p>
+                          <p className="text-[11px] text-slate-400">None</p>
                         )}
                       </div>
                     </div>
@@ -2776,11 +2752,11 @@ export function Scene3DViewport({
                       <h4 className="text-sm font-semibold text-cyan-200">
                         {selectedGraphEdge.relation}
                       </h4>
-                      <p className="font-mono text-[9.5px] text-slate-400 break-all">
+                      <p className="font-mono text-[11px] text-slate-400 break-all">
                         ID: {edgeKey}
                       </p>
                       <span
-                        className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                        className={`inline-block rounded border px-1.5 py-0.5 text-[11px] font-medium ${
                           selectedGraphEdge.traversed
                             ? "border-sky-500/50 bg-sky-500/15 text-sky-300"
                             : "border-slate-700 bg-slate-900 text-slate-400"
@@ -2793,7 +2769,7 @@ export function Scene3DViewport({
                     </div>
 
                     <div className="space-y-1.5">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      <p className="text-xs font-medium text-slate-400">
                         Connected Entities
                       </p>
                       <div className="flex flex-col gap-1">
@@ -2802,7 +2778,7 @@ export function Scene3DViewport({
                           onClick={() =>
                             onSelectGraphEntity?.(selectedGraphEdge.source)
                           }
-                          className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200"
+                          className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[11px] text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200"
                         >
                           <span className="text-slate-400 mr-1">Source:</span>
                           <span className="font-semibold">
@@ -2815,7 +2791,7 @@ export function Scene3DViewport({
                           onClick={() =>
                             onSelectGraphEntity?.(selectedGraphEdge.target)
                           }
-                          className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[10px] text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200"
+                          className="w-full rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-left text-[11px] text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200"
                         >
                           <span className="text-slate-400 mr-1">Target:</span>
                           <span className="font-semibold">
@@ -2827,7 +2803,7 @@ export function Scene3DViewport({
                     </div>
 
                     <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
-                      <table className="w-full text-[10px]">
+                      <table className="w-full text-[11px]">
                         <tbody className="divide-y divide-slate-800/80">
                           <tr>
                             <td className="px-2 py-1 text-slate-400">Type</td>
@@ -2864,7 +2840,7 @@ export function Scene3DViewport({
                     </div>
 
                     <div className="space-y-1">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      <p className="text-xs font-medium text-slate-400">
                         Evidence
                       </p>
                       <p className="leading-relaxed text-[11px] text-slate-300">
@@ -2873,7 +2849,7 @@ export function Scene3DViewport({
                     </div>
 
                     <div className="space-y-1">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      <p className="text-xs font-medium text-slate-400">
                         Supporting Chunks ({selectedGraphEdge.chunk_ids.length})
                       </p>
                       {selectedGraphEdge.chunk_ids.length > 0 ? (
@@ -2881,14 +2857,14 @@ export function Scene3DViewport({
                           {selectedGraphEdge.chunk_ids.map((cid) => (
                             <span
                               key={cid}
-                              className="rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-300"
+                              className="rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-300"
                             >
                               {cid}
                             </span>
                           ))}
                         </div>
                       ) : (
-                        <p className="text-[10px] text-slate-400">None recorded</p>
+                        <p className="text-[11px] text-slate-400">None recorded</p>
                       )}
                     </div>
                   </div>
@@ -2913,13 +2889,13 @@ export function Scene3DViewport({
                       </span>{" "}
                       Matches query entities to seed nodes, expands via undirected K-hop BFS, and packs up to 15 triples + supporting chunks.
                     </p>
-                    <div className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[10px] text-slate-300">
+                    <div className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px] text-slate-300">
                       Community detection: <span className="text-amber-300">Not implemented in backend</span>
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    <p className="text-xs font-medium text-slate-400">
                       Query Entities ({effectiveGraphPayload?.query_entities.length ?? 0})
                     </p>
                     {effectiveGraphPayload &&
@@ -2928,14 +2904,14 @@ export function Scene3DViewport({
                         {effectiveGraphPayload.query_entities.map((qe, idx) => (
                           <span
                             key={`${qe}-${idx}`}
-                            className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-200"
+                            className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[11px] text-emerald-200"
                           >
                             {qe}
                           </span>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-[10px] text-slate-400">
+                      <p className="text-[11px] text-slate-400">
                         {executionSource === "real"
                           ? "None reported yet (run Graph RAG above)."
                           : "Switch to Demo or run Graph RAG to view matched query entities."}
@@ -2972,7 +2948,7 @@ export function Scene3DViewport({
                   </div>
                   {normalizedModularConfig &&
                     normalizedModularConfig.compatibilityWarnings.length > 0 && (
-                      <div className="space-y-1 rounded-md border border-amber-500/45 bg-amber-950/50 p-2.5 text-[10px] leading-snug text-amber-200">
+                      <div className="space-y-1 rounded-md border border-amber-500/45 bg-amber-950/50 p-2.5 text-[11px] leading-snug text-amber-200">
                         <div className="flex items-center gap-1.5 font-medium text-amber-300">
                           <AlertTriangle className="h-3 w-3 shrink-0" />
                           Compatibility Warnings
@@ -3058,7 +3034,7 @@ export function Scene3DViewport({
 
             {/* Real Execution Metrics Snapshot (never mocked) */}
             <div className="space-y-2 border-t border-slate-800/80 pt-3">
-              <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wide text-slate-400">
+              <div className="flex items-center justify-between gap-2 text-[11px]  text-slate-400">
                 <span>
                   {executionSource === "demo" && metrics !== null
                     ? "Previous Real Run Metrics (not from Demo)"
@@ -3091,7 +3067,7 @@ export function Scene3DViewport({
               {currentPlaybackEvent && executionSource !== "static" && (
                 <div
                   data-testid="inspector-active-playback-event"
-                  className="rounded border border-slate-800/80 bg-slate-900/70 px-2 py-1.5 text-[10px] space-y-1"
+                  className="rounded border border-slate-800/80 bg-slate-900/70 px-2 py-1.5 text-[11px] space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-slate-200 truncate">
@@ -3102,13 +3078,13 @@ export function Scene3DViewport({
                       {" · "}
                       {currentPlaybackEvent.label}
                     </span>
-                    <span className="font-mono text-[9.5px] text-slate-400 shrink-0">
+                    <span className="font-mono text-[11px] text-slate-400 shrink-0">
                       {currentPlaybackEvent.durationMs != null
                         ? `${currentPlaybackEvent.durationMs.toFixed(1)} ms`
                         : "N/A"}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px] text-slate-400">
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-400">
                     <span>
                       Status:{" "}
                       <span className="font-mono text-slate-200">
@@ -3127,7 +3103,7 @@ export function Scene3DViewport({
               {executionError && executionSource === "real" && !isRunning && (
                 <div
                   role="alert"
-                  className={`rounded border px-2 py-1.5 text-[10px] leading-snug break-words ${
+                  className={`rounded border px-2 py-1.5 text-[11px] leading-snug break-words ${
                     effectivePlaybackStatus === "cancelled"
                       ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
                       : "border-red-500/40 bg-red-500/10 text-red-200"
@@ -3140,7 +3116,7 @@ export function Scene3DViewport({
                 <div
                   role="status"
                   data-testid="modular-stale-metrics-notice"
-                  className="flex items-start gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-snug text-amber-200"
+                  className="flex items-start gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
                 >
                   <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400" />
                   <span>
@@ -3158,7 +3134,7 @@ export function Scene3DViewport({
               )}
               {metrics ? (
                 <div className="space-y-1.5">
-                  <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                     <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
                       <div className="text-slate-400">Total</div>
                       <div className="font-mono font-semibold text-white">
@@ -3223,26 +3199,26 @@ export function Scene3DViewport({
                     </div>
                   </div>
                   {(metrics.providerUsed || metrics.modelUsed) && (
-                    <div className="truncate font-mono text-[9.5px] text-slate-400" title={`${metrics.providerUsed ?? ""}/${metrics.modelUsed ?? ""}`}>
+                    <div className="truncate font-mono text-[11px] text-slate-400" title={`${metrics.providerUsed ?? ""}/${metrics.modelUsed ?? ""}`}>
                       {metrics.providerUsed}/{metrics.modelUsed}
                       {metrics.retrieverMode ? ` · ${metrics.retrieverMode}` : ""}
                     </div>
                   )}
                   {!metrics.metricsAvailable && metrics.metricsReason && (
-                    <p className="text-[9.5px] leading-snug text-amber-300/80">
+                    <p className="text-[11px] leading-snug text-amber-300/80">
                       IR metrics unavailable: {metrics.metricsReason}
                     </p>
                   )}
 
                   {isModular3d && (
                     <div className="space-y-2 border-t border-slate-800/70 pt-2">
-                      <div className="flex items-center justify-between gap-2 text-[9.5px] uppercase tracking-wide text-slate-400">
+                      <div className="flex items-center justify-between gap-2 text-[11px]  text-slate-400">
                         <span>Modular Stage Telemetry</span>
                         <span className="font-mono normal-case text-slate-500">
                           Source: backend / N/A
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                         <div
                           className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
                           title="Measured wall-clock latency for corpus trace event"
@@ -3283,7 +3259,7 @@ export function Scene3DViewport({
                         >
                           <div className="flex items-center justify-between gap-1 text-slate-400">
                             <span>Retrieve (bundled)</span>
-                            <span className="text-[8.5px] text-slate-500">
+                            <span className="text-[11px] text-slate-500">
                               store/embed/search/rerank/ctx
                             </span>
                           </div>
@@ -3298,7 +3274,7 @@ export function Scene3DViewport({
                           <div className="text-slate-400">Rerank Latency</div>
                           <div className="font-mono font-semibold text-slate-400">
                             N/A
-                            <span className="ml-1 text-[8.5px] font-normal text-slate-500">
+                            <span className="ml-1 text-[11px] font-normal text-slate-500">
                               bundled
                             </span>
                           </div>
@@ -3348,7 +3324,7 @@ export function Scene3DViewport({
                           <div className="flex items-center justify-between gap-1 text-slate-400">
                             <span>Candidate Pool</span>
                             <span
-                              className={`text-[8.5px] ${
+                              className={`text-[11px] ${
                                 metrics.candidatePoolCount != null
                                   ? "text-emerald-400/80"
                                   : "text-slate-500"
@@ -3377,20 +3353,20 @@ export function Scene3DViewport({
 
                   {!isModular3d && (isAdvanced3d || metrics.candidatePoolCount != null) && (
                     <div className="space-y-2 border-t border-slate-800/70 pt-2">
-                      <div className="flex items-center justify-between gap-2 text-[9.5px] uppercase tracking-wide text-slate-400">
+                      <div className="flex items-center justify-between gap-2 text-[11px]  text-slate-400">
                         <span>Hybrid / Rerank Metrics</span>
                         <span className="font-mono normal-case text-slate-500">
                           Source: backend / unavailable
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                         <div
                           className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1"
                           title="Source: before_after.candidates"
                         >
                           <div className="flex items-center justify-between gap-1 text-slate-400">
                             <span>Fused Pool</span>
-                            <span className="text-[8.5px] text-emerald-400/80">
+                            <span className="text-[11px] text-emerald-400/80">
                               {metrics.candidatePoolCount != null ? "backend" : "—"}
                             </span>
                           </div>
@@ -3404,7 +3380,7 @@ export function Scene3DViewport({
                         >
                           <div className="flex items-center justify-between gap-1 text-slate-400">
                             <span>Selected Top-K</span>
-                            <span className="text-[8.5px] text-emerald-400/80">
+                            <span className="text-[11px] text-emerald-400/80">
                               backend
                             </span>
                           </div>
@@ -3418,7 +3394,7 @@ export function Scene3DViewport({
                         >
                           <div className="flex items-center justify-between gap-1 text-slate-400">
                             <span>BM25 Cands</span>
-                            <span className="text-[8.5px] text-slate-500">
+                            <span className="text-[11px] text-slate-500">
                               {metrics.keywordCandidatesCount != null ? "backend" : "unavailable"}
                             </span>
                           </div>
@@ -3432,7 +3408,7 @@ export function Scene3DViewport({
                         >
                           <div className="flex items-center justify-between gap-1 text-slate-400">
                             <span>Vector Cands</span>
-                            <span className="text-[8.5px] text-slate-500">
+                            <span className="text-[11px] text-slate-500">
                               {metrics.semanticCandidatesCount != null ? "backend" : "unavailable"}
                             </span>
                           </div>
@@ -3446,7 +3422,7 @@ export function Scene3DViewport({
                         >
                           <div className="flex items-center justify-between gap-1 text-slate-400">
                             <span>Rerank Latency</span>
-                            <span className="text-[8.5px] text-slate-500">
+                            <span className="text-[11px] text-slate-500">
                               {metrics.rerankerLatencyMs != null ? "backend" : "unavailable"}
                             </span>
                           </div>
@@ -3467,7 +3443,7 @@ export function Scene3DViewport({
                           <div className="flex items-center justify-between gap-1 text-slate-400">
                             <span>LLM Latency</span>
                             <span
-                              className={`text-[8.5px] ${
+                              className={`text-[11px] ${
                                 metrics.generateLatencyMs != null
                                   ? "text-emerald-400/80"
                                   : "text-slate-500"
@@ -3497,7 +3473,7 @@ export function Scene3DViewport({
                           <div className="flex items-center justify-between gap-1 text-slate-400">
                             <span>Citations</span>
                             <span
-                              className={`text-[8.5px] ${
+                              className={`text-[11px] ${
                                 metrics.citationsCount != null
                                   ? "text-emerald-400/80"
                                   : "text-slate-500"
@@ -3519,16 +3495,16 @@ export function Scene3DViewport({
                   {metrics.beforeAfterPreview &&
                     metrics.beforeAfterPreview.length > 0 && (
                       <div className="space-y-1 border-t border-slate-800/70 pt-2">
-                        <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px] text-slate-400">
-                          <span className="font-semibold uppercase tracking-wide">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-400">
+                          <span className="font-semibold ">
                             Rank Changes (Orig → New)
                           </span>
-                          <span className="text-[8.5px] text-emerald-400/80">
+                          <span className="text-[11px] text-emerald-400/80">
                             Source: backend
                           </span>
                         </div>
                         <div className="overflow-hidden rounded border border-slate-800 bg-slate-900/60">
-                          <table className="w-full text-[9.5px]">
+                          <table className="w-full text-[11px]">
                             <thead className="bg-slate-900 text-slate-400">
                               <tr>
                                 <th className="px-1.5 py-1 text-left font-medium">
@@ -3596,7 +3572,7 @@ export function Scene3DViewport({
                                     </td>
                                     <td className="px-1.5 py-1 text-right">
                                       <span
-                                        className={`inline-block rounded border px-1 py-0 font-mono text-[8.5px] ${deltaBadge.cls}`}
+                                        className={`inline-block rounded border px-1 py-0 font-mono text-[11px] ${deltaBadge.cls}`}
                                       >
                                         {deltaBadge.text}
                                       </span>
@@ -3610,7 +3586,7 @@ export function Scene3DViewport({
                         {metrics.beforeAfterPreview.some(
                           (row) => row.candidateScore === null
                         ) && (
-                          <p className="text-[9px] text-slate-400">
+                          <p className="text-[11px] text-slate-400">
                             Scores: N/A (RRF unexposed)
                           </p>
                         )}
@@ -3629,7 +3605,7 @@ export function Scene3DViewport({
                   className="space-y-2 border-t border-slate-800/70 pt-2"
                   data-testid="graph-telemetry-panel"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[9.5px] uppercase tracking-wide text-slate-400">
+                  <div className="flex items-center justify-between gap-2 text-[11px]  text-slate-400">
                     <span>Graph RAG Telemetry</span>
                     <span
                       className={`font-mono normal-case ${
@@ -3648,7 +3624,7 @@ export function Scene3DViewport({
                     </span>
                   </div>
                   {executionSource === "demo" ? (
-                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                       <div className="rounded border border-amber-500/30 bg-amber-500/5 px-2 py-1">
                         <div className="text-slate-400">Demo KG Nodes</div>
                         <div className="font-mono font-semibold text-amber-200">
@@ -3676,7 +3652,7 @@ export function Scene3DViewport({
                       </div>
                     </div>
                   ) : metrics ? (
-                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                       <div className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1">
                         <div className="text-slate-400">KG Nodes</div>
                         <div className="font-mono font-semibold text-white">
@@ -3751,14 +3727,14 @@ export function Scene3DViewport({
                         <div className="text-slate-400">Communities</div>
                         <div className="font-mono font-semibold text-slate-400">
                           N/A
-                          <span className="ml-1 text-[8px] font-normal text-slate-500">
+                          <span className="ml-1 text-[11px] font-normal text-slate-500">
                             unimpl.
                           </span>
                         </div>
                       </div>
                     </div>
                   ) : (
-                    <div className="rounded border border-slate-800/70 bg-slate-900/40 px-2 py-1 text-[10px] text-slate-400">
+                    <div className="rounded border border-slate-800/70 bg-slate-900/40 px-2 py-1 text-[11px] text-slate-400">
                       Communities: <span className="font-mono">N/A (not implemented)</span>
                     </div>
                   )}
@@ -3769,13 +3745,13 @@ export function Scene3DViewport({
                   {/* 1. Workflow-Local State & Memory Inspector */}
                   <div
                     data-testid="agentic-state-inspector"
-                    className="space-y-2 rounded-md border border-cyan-500/30 bg-slate-900/60 p-2.5 text-[10px]"
+                    className="space-y-2 rounded-md border border-cyan-500/30 bg-slate-900/60 p-2.5 text-[11px]"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold uppercase tracking-wide text-cyan-300">
+                      <span className="font-semibold  text-cyan-300">
                         Workflow-Local State &amp; Memory
                       </span>
-                      <span className="font-mono text-[9px] text-slate-400">
+                      <span className="font-mono text-[11px] text-slate-400">
                         {executionSource === "demo"
                           ? "Demo snapshot"
                           : executionSource === "real"
@@ -3784,7 +3760,7 @@ export function Scene3DViewport({
                       </span>
                     </div>
 
-                    <div className="rounded border border-cyan-500/35 bg-cyan-950/30 px-2 py-1 text-[9.5px] leading-snug text-cyan-200">
+                    <div className="rounded border border-cyan-500/35 bg-cyan-950/30 px-2 py-1 text-[11px] leading-snug text-cyan-200">
                       Workflow-local AgentState (ephemeral, compiled without checkpointer — no cross-turn memory)
                     </div>
 
@@ -3905,7 +3881,7 @@ export function Scene3DViewport({
                       return (
                         <>
                           <div className="overflow-hidden rounded border border-slate-800 bg-slate-950/70">
-                            <table className="w-full text-[9.5px]">
+                            <table className="w-full text-[11px]">
                               <tbody className="divide-y divide-slate-800/80">
                                 {snapshotRows.map((row) => (
                                   <tr key={row.label}>
@@ -3921,10 +3897,10 @@ export function Scene3DViewport({
                             </table>
                           </div>
                           <details className="rounded border border-slate-800/80 bg-slate-950/60 px-2 py-1">
-                            <summary className="cursor-pointer text-[9.5px] font-medium text-slate-400 hover:text-slate-200">
+                            <summary className="cursor-pointer text-[11px] font-medium text-slate-400 hover:text-slate-200">
                               Safe AgentState JSON snapshot
                             </summary>
-                            <pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap font-mono text-[9px] text-slate-300">
+                            <pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-slate-300">
                               {JSON.stringify(safeJsonPayload, null, 2)}
                             </pre>
                           </details>
@@ -3936,13 +3912,13 @@ export function Scene3DViewport({
                   {/* 2. Execution Timeline */}
                   <div
                     data-testid="agentic-timeline-panel"
-                    className="space-y-2 rounded-md border border-slate-800 bg-slate-900/60 p-2.5 text-[10px]"
+                    className="space-y-2 rounded-md border border-slate-800 bg-slate-900/60 p-2.5 text-[11px]"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold uppercase tracking-wide text-slate-300">
+                      <span className="font-semibold  text-slate-300">
                         Execution Timeline
                       </span>
-                      <span className="font-mono text-[9px] text-slate-400">
+                      <span className="font-mono text-[11px] text-slate-400">
                         {agenticTraceSlice.length > 0
                           ? `${
                               executionSource === "demo"
@@ -3953,7 +3929,7 @@ export function Scene3DViewport({
                       </span>
                     </div>
 
-                    <p className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[9px] text-slate-400">
+                    <p className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px] text-slate-400">
                       Synchronous POST execution (complete trace rendered after finish; no live streaming)
                     </p>
 
@@ -3979,16 +3955,16 @@ export function Scene3DViewport({
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1.5">
-                                <span className="font-mono font-semibold text-[9.5px] uppercase truncate">
+                                <span className="font-mono font-semibold text-[11px] uppercase truncate">
                                   {idx + 1}. {ev.step}
                                 </span>
-                                <span className="font-mono text-[9px] text-slate-400 shrink-0">
+                                <span className="font-mono text-[11px] text-slate-400 shrink-0">
                                   {ev.latency_ms > 0
                                     ? `${ev.latency_ms.toFixed(0)} ms`
                                     : "N/A"}
                                 </span>
                               </div>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px]">
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]">
                                 <span className="rounded bg-slate-800 px-1 py-0 font-mono text-slate-300">
                                   iter {ev.iteration}
                                 </span>
@@ -4030,17 +4006,17 @@ export function Scene3DViewport({
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1.5">
-                                <span className="font-mono font-semibold text-[9.5px] uppercase truncate">
+                                <span className="font-mono font-semibold text-[11px] uppercase truncate">
                                   {idx + 1}. {ev.step}
                                 </span>
-                                <span className="inline-flex items-center gap-0.5 font-mono text-[9px] text-slate-400 shrink-0">
+                                <span className="inline-flex items-center gap-0.5 font-mono text-[11px] text-slate-400 shrink-0">
                                   <Clock className="h-2.5 w-2.5" />
                                   {ev.latency_ms > 0
                                     ? `${ev.latency_ms.toFixed(0)} ms`
                                     : "N/A"}
                                 </span>
                               </div>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px]">
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]">
                                 <span className="rounded bg-slate-800 px-1 py-0 font-mono text-slate-300">
                                   iter {ev.iteration}
                                 </span>
@@ -4058,7 +4034,7 @@ export function Scene3DViewport({
                         })}
                       </div>
                     ) : (
-                      <p className="text-[9.5px] text-slate-400">
+                      <p className="text-[11px] text-slate-400">
                         No execution trace yet — run Agentic RAG above or switch to Demo.
                       </p>
                     )}
@@ -4067,14 +4043,14 @@ export function Scene3DViewport({
                   {/* 3. Agentic Guardrails & Telemetry */}
                   <div
                     data-testid="agentic-telemetry-panel"
-                    className="space-y-2 rounded-md border border-slate-800 bg-slate-900/60 p-2.5 text-[10px]"
+                    className="space-y-2 rounded-md border border-slate-800 bg-slate-900/60 p-2.5 text-[11px]"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1 font-semibold uppercase tracking-wide text-slate-300">
+                      <span className="flex items-center gap-1 font-semibold  text-slate-300">
                         <ShieldAlert className="h-3 w-3 text-rose-400 shrink-0" />
                         Agentic Guardrails &amp; Telemetry
                       </span>
-                      <span className="font-mono text-[9px] text-slate-400">
+                      <span className="font-mono text-[11px] text-slate-400">
                         {executionSource === "demo"
                           ? "Simulated"
                           : metrics
@@ -4171,7 +4147,7 @@ export function Scene3DViewport({
                       ];
 
                       return (
-                        <div className="grid grid-cols-2 gap-1.5 text-[9.5px]">
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                           {cells.map((cell) => (
                             <div
                               key={cell.label}
@@ -4200,7 +4176,7 @@ export function Scene3DViewport({
                 </div>
               )}
               {plan.metadata.sampleNote && (
-                <p className="text-[10px] leading-snug text-slate-400">
+                <p className="text-[11px] leading-snug text-slate-400">
                   {plan.metadata.sampleNote}
                 </p>
               )}

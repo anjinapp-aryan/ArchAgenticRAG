@@ -215,7 +215,7 @@ function GraphEntityMesh({
             onMouseLeave={() => onHover(null)}
             aria-pressed={isSelected}
             aria-label={`Select graph entity ${node.label}`}
-            className={`pointer-events-auto select-none whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium shadow-sm backdrop-blur-sm transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
+            className={`pointer-events-auto min-h-6 min-w-6 select-none whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium shadow-sm backdrop-blur-sm transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
               isSelected
                 ? "border border-cyan-400/80 bg-slate-950/90 text-cyan-200 font-semibold"
                 : showSeedGlow
@@ -413,7 +413,7 @@ function GraphEdgeMesh({
       {showRelationLabel && isHighlighted && (
         <Html position={geom.labelPos} center zIndexRange={[5, 0]}>
           <div
-            className={`pointer-events-none select-none whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold shadow-sm ${
+            className={`pointer-events-none select-none whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold shadow-sm ${
               isSelected
                 ? "border border-cyan-400/80 bg-slate-950/90 text-cyan-200"
                 : "border border-sky-400/50 bg-slate-950/85 text-sky-200"
@@ -714,8 +714,8 @@ export function GraphRagKnowledgeGraph3d({
           isHovered ||
           isNeighbor ||
           showSeedGlow ||
-          visibleNodes.length <= 16 ||
-          lodLabelIds.has(node.id);
+          (executionSource !== "static" && visibleNodes.length <= 16) ||
+          (executionSource !== "static" && lodLabelIds.has(node.id));
 
         return (
           <GraphEntityMesh

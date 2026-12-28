@@ -8,12 +8,13 @@ const EXECUTION_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 
 export async function GET(
   req: Request,
-  context: { params: { executionId: string } }
+  context: { params: Promise<{ executionId: string }> }
 ) {
   const rateLimitError = checkBffRateLimit(req, "playground-executions", 60);
   if (rateLimitError) return rateLimitError;
 
-  const executionId = (context.params?.executionId ?? "").trim();
+  const { executionId: rawExecutionId } = await context.params;
+  const executionId = (rawExecutionId ?? "").trim();
   if (!EXECUTION_ID_RE.test(executionId)) {
     return NextResponse.json(
       { detail: "Invalid execution identifier." },

@@ -1,21 +1,25 @@
+/**
+ * Translucent tints for chunk highlights, readable with the normal light text on the dark
+ * surface. Chunks are also told apart by their index label and a left border, so colour is
+ * never the only cue. Classes are written out in full so Tailwind can find them.
+ */
 export const CHUNK_COLORS = [
-  { bg: "bg-red-100", border: "#fecaca" },
-  { bg: "bg-blue-100", border: "#bfdbfe" },
-  { bg: "bg-green-100", border: "#bbf7d0" },
-  { bg: "bg-yellow-100", border: "#fef08a" },
-  { bg: "bg-purple-100", border: "#e9d5ff" },
-  { bg: "bg-pink-100", border: "#fbcfe8" },
+  { bg: "bg-teal-400/15", border: "border-teal-400/60" },
+  { bg: "bg-blue-400/15", border: "border-blue-400/60" },
+  { bg: "bg-violet-400/15", border: "border-violet-400/60" },
+  { bg: "bg-amber-400/15", border: "border-amber-400/60" },
+  { bg: "bg-emerald-400/15", border: "border-emerald-400/60" },
+  { bg: "bg-red-400/15", border: "border-red-400/60" },
 ] as const;
 
 export type ChunkColorKey = number;
 
-export function getChunkColor(index: number): (typeof CHUNK_COLORS)[number] {
+export type ChunkColor = (typeof CHUNK_COLORS)[number];
+
+export function getChunkColor(index: number): ChunkColor {
   return CHUNK_COLORS[index % CHUNK_COLORS.length];
 }
 
-export function getParentGroupColor(parentIndex: number): {
-  bg: string;
-  border: string;
-} {
+export function getParentGroupColor(parentIndex: number): ChunkColor {
   return getChunkColor(parentIndex);
 }

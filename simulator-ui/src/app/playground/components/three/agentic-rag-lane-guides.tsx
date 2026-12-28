@@ -413,7 +413,7 @@ export function AgenticRagLaneGuides({
         >
           <div
             style={{ pointerEvents: "none" }}
-            className="pointer-events-none select-none whitespace-nowrap rounded border border-indigo-400/40 bg-slate-950/85 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.09em] text-indigo-300/95"
+            className="pointer-events-none select-none whitespace-nowrap rounded border border-indigo-400/40 bg-slate-950/85 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-indigo-300/95"
           >
             ENTRY &amp; ORCHESTRATOR · QueryAnalysis
           </div>
@@ -472,7 +472,7 @@ export function AgenticRagLaneGuides({
         >
           <div
             style={{ pointerEvents: "none" }}
-            className="pointer-events-none select-none whitespace-nowrap rounded border border-sky-400/45 bg-slate-950/85 px-2.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-[0.1em] text-sky-300/95"
+            className="pointer-events-none select-none whitespace-nowrap rounded border border-sky-400/45 bg-slate-950/85 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-sky-300/95"
           >
             BOUNDED RETRIEVAL LOOP ARENA · StateGraph (max {cfg.maxIterations} iter)
           </div>
@@ -510,7 +510,7 @@ export function AgenticRagLaneGuides({
         >
           <div
             style={{ pointerEvents: "none" }}
-            className="pointer-events-none select-none whitespace-nowrap rounded border border-emerald-400/45 bg-slate-950/85 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.1em] text-emerald-300/95"
+            className="pointer-events-none select-none whitespace-nowrap rounded border border-emerald-400/45 bg-slate-950/85 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-300/95"
           >
             DIRECT SHORTCUT · needs_retrieval=False
           </div>
@@ -548,7 +548,7 @@ export function AgenticRagLaneGuides({
         >
           <div
             style={{ pointerEvents: "none" }}
-            className="pointer-events-none select-none whitespace-nowrap rounded border border-rose-400/45 bg-slate-950/85 px-2 py-0.5 text-[8px] font-medium tracking-wide text-rose-200/95"
+            className="pointer-events-none select-none whitespace-nowrap rounded border border-rose-400/45 bg-slate-950/85 px-2 py-0.5 text-[11px] font-medium tracking-wide text-rose-200/95"
           >
             GUARDRAIL GATE · max {cfg.maxIterations} iter · {cfg.maxLlmCalls} calls · rec={recursionLimit}
           </div>
@@ -586,7 +586,7 @@ export function AgenticRagLaneGuides({
         >
           <div
             style={{ pointerEvents: "none" }}
-            className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/45 bg-slate-950/85 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.09em] text-purple-300/95"
+            className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/45 bg-slate-950/85 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-purple-300/95"
           >
             GROUNDED OUTPUT · LLM
           </div>
@@ -625,7 +625,7 @@ export function AgenticRagLaneGuides({
         >
           <div
             style={{ pointerEvents: "none" }}
-            className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/45 bg-slate-950/90 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.09em] text-purple-200"
+            className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/45 bg-slate-950/90 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-purple-200"
           >
             Fixed Strategy Actions (No @tool Registry)
           </div>
@@ -673,7 +673,7 @@ export function AgenticRagLaneGuides({
                       : "border-slate-700/80 bg-slate-950/85 text-slate-400"
                   }`}
                 >
-                  <div className="text-[8.5px] font-bold tracking-wide">
+                  <div className="text-[11px] font-bold tracking-wide">
                     {action.shortLabel}
                   </div>
                   <div className="text-[7.5px] opacity-85">{action.label}</div>
@@ -718,10 +718,10 @@ export function AgenticRagLaneGuides({
             style={{ pointerEvents: "none" }}
             className="pointer-events-none select-none whitespace-nowrap rounded border border-cyan-400/40 bg-slate-950/90 px-3 py-1 text-center shadow-md"
           >
-            <div className="text-[8.5px] font-semibold uppercase tracking-[0.11em] text-cyan-300">
+            <div className="text-[11px] font-medium text-cyan-300">
               Workflow-Local AgentState · Ephemeral Single-Turn State · No Checkpointer
             </div>
-            <div className="mt-0.5 flex items-center justify-center gap-2 text-[8px] text-slate-300">
+            <div className="mt-0.5 flex items-center justify-center gap-2 text-[11px] text-slate-300">
               <span>
                 iter:{" "}
                 <strong className="text-slate-100">

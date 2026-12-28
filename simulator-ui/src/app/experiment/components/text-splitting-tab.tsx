@@ -1,73 +1,61 @@
 import { StrategySelector } from "@/app/experiment/components/text-splitting/StrategySelector";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { SeparatorManager } from "@/app/experiment/components/separator-manager";
 import { ChunkSizeInput } from "@/app/experiment/components/text-splitting/ChunkSizeInput";
 import { OverlapSizeInput } from "@/app/experiment/components/text-splitting/OverlapSizeInput";
 import { SourceDocumentInput } from "@/app/experiment/components/text-splitting/SourceDocumentInput";
 import { GeneratedChunks } from "@/app/experiment/components/text-splitting/GeneratedChunks";
+import { Field, StageShell } from "./stage-shell";
+
+const STRATEGY_NOTES = [
+  {
+    name: "Fixed character",
+    text: "Cuts at one separator you pick. By default, every N characters, even mid-word.",
+  },
+  {
+    name: "Recursive character",
+    text: "Tries each separator in order, so chunks break at natural spots. A good default.",
+  },
+  {
+    name: "Parent-child",
+    text: "Searches small chunks for precision, then answers with their larger parent for context.",
+  },
+] as const;
 
 export function TextSplittingTab() {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Text Splitting</CardTitle>
-        <CardDescription>
-          See how a document is cut into chunks that still make sense.
-        </CardDescription>
-        <ul className="space-y-2 text-sm">
-          <li className="flex items-start space-x-2">
-            <span className="inline-block w-1.5 h-1.5 bg-blue-500 rounded-full mt-2 flex-shrink-0"></span>
-            <div>
-              <strong className="text-foreground">Fixed Character:</strong>{" "}
-              Cuts at one separator you pick. Default: every N characters, even
-              mid-word.
-            </div>
-          </li>
-          <li className="flex items-start space-x-2">
-            <span className="inline-block w-1.5 h-1.5 bg-green-500 rounded-full mt-2 flex-shrink-0"></span>
-            <div>
-              <strong className="text-foreground">Recursive Character:</strong>{" "}
-              Tries each separator in order, so chunks break at natural spots.
-              Best default.
-            </div>
-          </li>
-          <li className="flex items-start space-x-2">
-            <span className="inline-block w-1.5 h-1.5 bg-purple-500 rounded-full mt-2 flex-shrink-0"></span>
-            <div>
-              <strong className="text-foreground">Parent-Child:</strong>{" "}
-              Searches small chunks for precision, then answers with their
-              larger parent for context.
-            </div>
-          </li>
-        </ul>
-        <blockquote className="text-xs text-muted-foreground border-l-4 border-muted-foreground/25 px-4 py-2 space-y-2">
-          Some chunks may go over the size limit when text can&apos;t be cut
-          cleanly.
-        </blockquote>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-center space-x-4">
-          <span className="text-sm font-medium">Strategy</span>
-          <StrategySelector />
+    <StageShell
+      title="Text splitting"
+      description="See how a document is cut into chunks that still make sense."
+      intro={
+        <div className="space-y-3">
+          <dl className="grid gap-x-6 gap-y-2 text-sm md:grid-cols-3">
+            {STRATEGY_NOTES.map((note) => (
+              <div key={note.name}>
+                <dt className="font-medium text-foreground">{note.name}</dt>
+                <dd className="text-subtle">{note.text}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-xs text-muted-foreground">
+            Some chunks may go over the size limit when text can&apos;t be cut cleanly.
+          </p>
         </div>
-        <div className="flex items-center space-x-4">
-          <ChunkSizeInput />
-          <OverlapSizeInput />
-        </div>
+      }
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Field id="split-strategy" label="Strategy">
+          <StrategySelector id="split-strategy" />
+        </Field>
+        <ChunkSizeInput />
+        <OverlapSizeInput />
+      </div>
 
-        <SeparatorManager />
+      <SeparatorManager />
 
-        <div className="grid grid-cols-2 gap-6">
-          <SourceDocumentInput />
-          <GeneratedChunks />
-        </div>
-      </CardContent>
-    </Card>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <SourceDocumentInput />
+        <GeneratedChunks />
+      </div>
+    </StageShell>
   );
 }

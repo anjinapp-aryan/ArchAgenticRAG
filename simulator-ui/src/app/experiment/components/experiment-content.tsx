@@ -1,9 +1,8 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useRef, useState } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { SplitSquareHorizontal, Boxes, Search, MessageSquare, Sparkles } from "lucide-react"
 import { useEmbeddingWorker } from "@/app/hooks/useEmbeddingWorker"
 import { useEmbeddingStore } from "@/app/stores/experiment/embedding-store"
 import { useTextSplittingStore } from "@/app/stores/experiment/text-splitting-store"
@@ -27,6 +26,13 @@ const isExperimentStep = (step: string | null): step is ExperimentStep => {
   return experimentSteps.includes(step as ExperimentStep)
 }
 
+/** The embedding model is a browser download, so it loads only from this stage on. */
+const stepsUsingModel: readonly ExperimentStep[] = [
+  "embedding",
+  "semantic-search",
+  "generation",
+]
+
 export function ExperimentContent() {
   const router = useRouter()
   const pathname = usePathname()
@@ -36,9 +42,26 @@ export function ExperimentContent() {
     ? requestedStep
     : "simulator"
   const { blocks } = useTextSplittingStore()
-  const { model, questionEmbedding, blocksEmbedding, recalculateSimilarities } =
-    useEmbeddingStore()
-  const embeddingWorker = useEmbeddingWorker({ blocks, model })
+  const {
+    model,
+    question,
+    questionEmbedding,
+    blocksEmbedding,
+    blocksEmbeddingTexts,
+    similarities,
+    recalculateSimilarities,
+  } = useEmbeddingStore()
+
+  const [modelRequested, setModelRequested] = useState(false)
+  const wantsModel = stepsUsingModel.includes(activeStep)
+  useEffect(() => {
+    if (wantsModel) setModelRequested(true)
+  }, [wantsModel])
+  const embeddingWorker = useEmbeddingWorker({
+    blocks,
+    model,
+    enabled: modelRequested || wantsModel,
+  })
 
   useEffect(() => {
     if (questionEmbedding.length > 0 && blocksEmbedding.length > 0) {
@@ -56,29 +79,93 @@ export function ExperimentContent() {
     router.replace(`${pathname}?${params.toString()}`, { scroll: false })
   }
 
+  // Vectors count only when computed from exactly the current chunks.
+  const hasCurrentVectors =
+    blocks.length > 0 &&
+    blocksEmbeddingTexts.length === blocks.length &&
+    blocks.every((block, index) => block.text === blocksEmbeddingTexts[index])
+
+  const stages: {
+    value: ExperimentStep
+    label: string
+    status: string
+  }[] = [
+    { value: "simulator", label: "Pipeline simulator", status: "Standalone overview" },
+    {
+      value: "text-splitting",
+      label: "Text splitting",
+      status:
+        blocks.length > 0
+          ? `${blocks.length} ${blocks.length === 1 ? "chunk" : "chunks"}`
+          : "No chunks yet",
+    },
+    {
+      value: "embedding",
+      label: "Embedding",
+      status: hasCurrentVectors
+        ? "Vectors ready"
+        : blocks.length > 0
+          ? "Vectors pending"
+          : "Needs chunks",
+    },
+    {
+      value: "semantic-search",
+      label: "Semantic search",
+      status:
+        similarities.length > 0
+          ? "Matches ready"
+          : hasCurrentVectors
+            ? "Ask a question"
+            : "Needs vectors",
+    },
+    {
+      value: "generation",
+      label: "Generation",
+      status:
+        similarities.length > 0 && question
+          ? "Ready"
+          : "Needs matches",
+    },
+  ]
+
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // On narrow screens the list scrolls sideways; keep the current stage in view.
+    const current = listRef.current?.querySelector<HTMLElement>(
+      '[role="tab"][data-state="active"]'
+    )
+    current?.scrollIntoView?.({ block: "nearest", inline: "center" })
+  }, [activeStep])
+
   return (
     <Tabs value={activeStep} onValueChange={handleStepChange} className="space-y-4">
-      <TabsList className="grid h-auto w-full grid-cols-2 gap-1 md:grid-cols-5">
-        <TabsTrigger value="simulator" className="space-x-2">
-          <Sparkles className="h-4 w-4" />
-          <span>Pipeline Simulator</span>
-        </TabsTrigger>
-        <TabsTrigger value="text-splitting" className="space-x-2">
-          <SplitSquareHorizontal className="h-4 w-4" />
-          <span>Text Splitting</span>
-        </TabsTrigger>
-        <TabsTrigger value="embedding" className="space-x-2">
-          <Boxes className="h-4 w-4" />
-          <span>Vector Embedding</span>
-        </TabsTrigger>
-        <TabsTrigger value="semantic-search" className="space-x-2">
-          <Search className="h-4 w-4" />
-          <span>Semantic Search</span>
-        </TabsTrigger>
-        <TabsTrigger value="generation" className="space-x-2">
-          <MessageSquare className="h-4 w-4" />
-          <span>Context Generation</span>
-        </TabsTrigger>
+      <TabsList
+        ref={listRef}
+        aria-label="Pipeline stages"
+        className="flex h-auto w-full items-stretch justify-start gap-1 overflow-x-auto p-1"
+      >
+        {stages.map((stage, position) => (
+          <TabsTrigger
+            key={stage.value}
+            value={stage.value}
+            className="min-w-[9.5rem] flex-1 shrink-0 justify-start gap-3 px-3 py-2 text-left"
+          >
+            {position > 0 && (
+              <span
+                aria-hidden
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-xs tabular-nums"
+              >
+                {position}
+              </span>
+            )}
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate">{stage.label}</span>
+              <span className="truncate text-xs font-normal text-subtle">
+                {stage.status}
+              </span>
+            </span>
+          </TabsTrigger>
+        ))}
       </TabsList>
 
       <TabsContent value="simulator" forceMount>
@@ -102,4 +189,4 @@ export function ExperimentContent() {
       </TabsContent>
     </Tabs>
   )
-} 
+}

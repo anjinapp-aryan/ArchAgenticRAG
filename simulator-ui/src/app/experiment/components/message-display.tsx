@@ -19,7 +19,7 @@ type MessageDisplayProps = {
   onEdit?: (newMessage: string) => void;
   isEditable?: boolean;
   label?: string;
-  /** When true, the assistant reply is still streaming (`useChat` `isLoading`). Thinking header uses this plus parsed tags to pick labels. */
+  /** When true, the assistant reply is still streaming (`useAnswerStream` `isLoading`). Thinking header uses this plus parsed tags to pick labels. */
   isStreaming?: boolean;
 };
 
@@ -114,13 +114,14 @@ export const MessageDisplay = ({
   return (
     <div className="space-y-2" ref={containerRef}>
       <div className="flex items-center justify-between">
-        {label && <div className="font-medium text-sm">{label}</div>}
+        {label && <h4 className="field-label">{label}</h4>}
         {isEditable && !isEditing && (
           <Button
             size="sm"
             variant="outline"
             onClick={handleEdit}
-            className="px-3 py-1 h-7 text-xs hover:bg-muted"
+            className="h-8"
+            aria-label={label ? `Edit ${label.toLowerCase()}` : "Edit message"}
           >
             Edit
           </Button>
@@ -129,7 +130,7 @@ export const MessageDisplay = ({
       <div
         className={cn(
           "relative rounded-md border transition-colors",
-          isEditing ? "border-ring" : "border-border",
+          isEditing ? "border-primary" : "border-border",
           className
         )}
       >
@@ -140,22 +141,21 @@ export const MessageDisplay = ({
               value={editedMessage}
               onChange={(e) => setEditedMessage(e.target.value)}
               onKeyDown={handleKeyDown}
-              className="w-full min-h-[100px] max-h-[400px] p-2 rounded-md bg-background resize-y focus:outline-none"
+              aria-label={label ? `Edit ${label.toLowerCase()}` : "Edit message"}
+              className="min-h-[100px] max-h-[400px] w-full resize-y rounded-md border border-input bg-background p-2 text-sm"
               placeholder="Type a message…"
             />
-            <div className="flex gap-2 justify-end pt-2 border-t">
+            <div className="flex justify-end gap-2 border-t pt-3">
               <Button
                 size="sm"
                 variant="outline"
                 onClick={handleCancel}
-                className="px-3 py-1 h-7 text-xs"
               >
                 Cancel
               </Button>
               <Button
                 size="sm"
                 onClick={handleSave}
-                className="px-3 py-1 h-7 text-xs"
               >
                 Save
               </Button>
@@ -164,13 +164,13 @@ export const MessageDisplay = ({
         ) : (
           <div className="p-3">
             {showOriginal ? (
-              <div className="whitespace-pre-wrap">{message}</div>
+              <div className="whitespace-pre-wrap break-words text-sm">{message}</div>
             ) : parsedThinking?.thinkingContent != null ? (
               <div className="space-y-3">
                 <button
                   type="button"
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium text-foreground ring-offset-background transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    "flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent"
                   )}
                   onClick={handleToggleThinking}
                   onKeyDown={handleToggleThinkingKeyDown}
@@ -186,12 +186,12 @@ export const MessageDisplay = ({
                 >
                   {isThinkingExpanded ? (
                     <ChevronDown
-                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      className="h-4 w-4 shrink-0 text-subtle"
                       aria-hidden
                     />
                   ) : (
                     <ChevronRight
-                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      className="h-4 w-4 shrink-0 text-subtle"
                       aria-hidden
                     />
                   )}
@@ -206,7 +206,7 @@ export const MessageDisplay = ({
                 {isThinkingExpanded ? (
                   <div
                     id={thinkingPanelId}
-                    className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm whitespace-pre-wrap text-muted-foreground"
+                    className="whitespace-pre-wrap rounded-md border bg-background px-3 py-2 text-sm text-subtle"
                   >
                     {parsedThinking.thinkingContent.length > 0 ? (
                       parsedThinking.thinkingContent

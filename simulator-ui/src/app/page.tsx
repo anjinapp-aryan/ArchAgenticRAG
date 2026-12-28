@@ -1,132 +1,167 @@
-import { Button } from "@/components/ui/button";
-import {
-  ArrowRight,
-  SplitSquareHorizontal,
-  Boxes,
-  Search,
-  MessageSquare,
-} from "lucide-react";
 import Link from "next/link";
-import { Header } from "@/app/components/header";
-import { Footer } from "./components/footer"
+import { ArrowRight } from "lucide-react";
+import { ArchitectureExplorer } from "@/app/components/architecture-explorer";
+import { NeuralBackdrop } from "@/app/components/neural-backdrop";
+import { BASELINE_ID, RANKED_EXPERIMENTS } from "@/app/evaluation/data";
+import { SITE } from "@/app/site";
+import { Button } from "@/components/ui/button";
 
-// Arrow component
-const Arrow = () => (
-  <div className="hidden lg:flex items-center justify-center">
-    <svg
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      className="text-primary/30"
-    >
-      <path
-        d="M0 12H22.5M22.5 12L16.5 6M22.5 12L16.5 18"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-    </svg>
+const PIPELINE_STAGES = [
+  { label: "Split", href: "/experiment?step=text-splitting", text: "Cut a document into chunks and see where the borders fall." },
+  { label: "Embed", href: "/experiment?step=embedding", text: "Turn chunks into vectors in your browser and see which land close together." },
+  { label: "Search", href: "/experiment?step=semantic-search", text: "Rank chunks against a question by similarity." },
+  { label: "Generate", href: "/experiment?step=generation", text: "Edit the prompt and watch the answer build from the retrieved chunks." },
+];
+
+const JOURNEY = [
+  { title: "Learn the ideas", text: "Read how the five architectures differ and what each one costs.", href: "/learn" },
+  { title: "Take the pipeline apart", text: "Run each retrieval stage by hand on your own text.", href: "/experiment" },
+  { title: "Run the architectures", text: "Ask one question and compare what each architecture retrieves and answers.", href: "/playground?mode=compare" },
+  { title: "Check the evidence", text: "See which changes improved retrieval in controlled experiments.", href: "/evaluation" },
+];
+
+const HEADLINE_EXPERIMENTS = RANKED_EXPERIMENTS.filter((e) => ["01", "02", "03"].includes(e.id));
+
+const SectionHeading = ({ title, text }: { title: string; text: string }) => (
+  <div className="max-w-2xl space-y-3">
+    <h2 className="text-balance text-3xl font-semibold tracking-tight">{title}</h2>
+    <p className="text-lg leading-relaxed text-subtle">{text}</p>
   </div>
 );
-
-// FeatureCard component
-const FeatureCard = ({ feature }: { feature: (typeof features)[0] }) => (
-  <Link
-    href={feature.href}
-    className="group relative block overflow-hidden rounded-2xl border bg-background h-[230px] p-6 transition-all hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-    aria-label={`Open ${feature.title} experiment step`}
-  >
-    <div className="absolute inset-0 -z-10 bg-gradient-to-b from-transparent to-primary/5 opacity-0 transition-opacity group-hover:opacity-100" />
-    <div className="mb-4 inline-flex rounded-full bg-primary/10 p-3">
-      {feature.icon}
-    </div>
-    <h2 className="mb-3 text-lg font-bold">{feature.title}</h2>
-    <p className="text-sm text-gray-500 dark:text-gray-400 line-clamp-4">
-      {feature.description}
-    </p>
-  </Link>
-);
-
-const features = [
-  {
-    title: "Text Splitting",
-    description:
-      "See how documents are split into chunks that keep their meaning.",
-    icon: <SplitSquareHorizontal className="h-6 w-6 text-primary" />,
-    href: "/experiment?step=text-splitting",
-  },
-  {
-    title: "Vector Embedding",
-    description: 
-      "See how text becomes vectors, and which chunks land close together in vector space.",
-    icon: <Boxes className="h-6 w-6 text-primary" />,
-    href: "/experiment?step=embedding",
-  },
-  {
-    title: "Semantic Search",
-    description: 
-      "Run a vector similarity search and see which chunks are retrieved from your knowledge base.",
-    icon: <Search className="h-6 w-6 text-primary" />,
-    href: "/experiment?step=semantic-search",
-  },
-  {
-    title: "Context Generation",
-    description: 
-      "Watch the LLM combine retrieved context with your question to write an answer.",
-    icon: <MessageSquare className="h-6 w-6 text-primary" />,
-    href: "/experiment?step=generation",
-  },
-];
 
 export default function Home() {
   return (
     <>
-      <Header />
-      <main className="min-h-screen bg-background pt-20">
-        {/* Hero Section */}
-        <section className="container max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative pt-32 pb-20">
-          <div className="absolute inset-0 -z-10">
-            <div className="absolute inset-0 bg-gradient-to-r from-blue-50 to-indigo-50 opacity-50 dark:from-blue-950/30 dark:to-indigo-950/30" />
-            <div className="absolute h-full w-full bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] [mask-image:radial-gradient(ellipse_50%_50%_at_50%_50%,#000_70%,transparent_100%)]" />
-          </div>
-          <div className="flex flex-col items-center justify-center space-y-8 text-center">
-            <div className="space-y-4">
-              <h1 className="text-4xl font-bold tracking-tighter sm:text-5xl md:text-6xl lg:text-7xl">
-                Interactive RAG Playground
-              </h1>
-              <p className="mx-auto max-w-[700px] text-gray-500 dark:text-gray-400 md:text-xl">
-                Debug, visualize, and master Retrieval-Augmented Generation through hands-on experiments and real-time demonstrations
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-center gap-3">
-              <Button size="lg" className="h-12 px-8 group" asChild>
+      <section className="relative isolate overflow-hidden border-b pt-[var(--header-height)]">
+        <NeuralBackdrop className="-z-10 [mask-image:linear-gradient(100deg,transparent_38%,black_72%)] max-md:opacity-50" />
+        <div className="container py-20 sm:py-28 lg:py-32">
+          <div className="max-w-2xl">
+            <h1 className="text-balance text-4xl font-semibold leading-[1.08] tracking-tight sm:text-6xl">
+              See how RAG architectures find an answer
+            </h1>
+            <p className="mt-6 max-w-xl text-lg leading-relaxed text-subtle">
+              {SITE.name} runs five retrieval architectures on your question and shows every step: what was
+              retrieved, what the model decided, and how long it took.
+            </p>
+            <div className="mt-9 flex flex-wrap gap-3">
+              <Button size="lg" className="h-12 px-6 text-base" asChild>
                 <Link href="/playground">
-                  Open Five RAG Playground
-                  <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-1" />
+                  Explore Five RAG Playground
+                  <ArrowRight />
                 </Link>
               </Button>
-              <Button size="lg" variant="outline" className="h-12 px-8" asChild>
-                <Link href="/experiment">Step-by-Step Lab</Link>
+              <Button size="lg" variant="outline" className="h-12 px-6 text-base" asChild>
+                <Link href="/learn">Start Learning</Link>
               </Button>
             </div>
           </div>
+        </div>
+      </section>
+
+      <div className="container space-y-24 py-20 sm:space-y-28 sm:py-24">
+        <section aria-label="Five architectures" className="space-y-8">
+          <SectionHeading
+            title="Five architectures, one question"
+            text="From a single vector search to an agent that grades its own evidence and tries again."
+          />
+          <ArchitectureExplorer />
         </section>
 
-        {/* Features Section */}
-        <section className="container max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
-          <div className="flex flex-col lg:flex-row items-center justify-center gap-6">
-            {features.map((feature, index) => (
-              <div key={feature.title} className="contents">
-                <div className="w-[280px] shrink-0">
-                  <FeatureCard feature={feature} />
-                </div>
-                {index < features.length - 1 && <Arrow />}
-              </div>
+        <section aria-label="Pipeline Lab" className="space-y-8">
+          <SectionHeading
+            title="Take the pipeline apart"
+            text="The Pipeline Lab lets you change one stage at a time and see what it does to the next."
+          />
+          <ol className="grid gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-2 lg:grid-cols-4">
+            {PIPELINE_STAGES.map((stage, index) => (
+              <li key={stage.label} className="bg-card">
+                <Link href={stage.href} className="group block h-full p-6 transition-colors -outline-offset-2 hover:bg-elevated">
+                  <span className="flex items-center justify-between font-display text-xl font-medium">
+                    {stage.label}
+                    {index < PIPELINE_STAGES.length - 1 && (
+                      <ArrowRight className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden />
+                    )}
+                  </span>
+                  <span className="mt-2 block text-sm leading-relaxed text-subtle">{stage.text}</span>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ol>
         </section>
-      </main>
-      <Footer />
+
+        <div className="grid gap-16 lg:grid-cols-2 lg:gap-14">
+          <section aria-label="Evaluation" className="space-y-7">
+            <SectionHeading
+              title="Measured, not assumed"
+              text="Hybrid search found more of the right chunks than the baseline. Adding a small reranker gave part of that gain back."
+            />
+            <ul className="space-y-4">
+              {HEADLINE_EXPERIMENTS.map((experiment) => (
+                <li key={experiment.id}>
+                  <div className="flex items-baseline justify-between gap-4 text-sm">
+                    <span>{experiment.name}</span>
+                    <span className="font-mono tabular-nums">{experiment.ranking.recallAt4.toFixed(3)}</span>
+                  </div>
+                  <div className="mt-1.5 h-2 rounded-r bg-elevated" aria-hidden>
+                    <div
+                      className={`h-full rounded-r ${experiment.id === BASELINE_ID ? "bg-slate-500" : "bg-primary"}`}
+                      style={{ width: `${experiment.ranking.recallAt4 * 100}%` }}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p className="text-sm text-muted-foreground">Recall@4 on the PEP question set. Higher is better, 1.0 is the maximum.</p>
+            <Button variant="outline" asChild>
+              <Link href="/evaluation">
+                See all experiments
+                <ArrowRight />
+              </Link>
+            </Button>
+          </section>
+
+          <section aria-label="Multi-Agent Lab" className="space-y-7">
+            <SectionHeading
+              title="Agents with limits"
+              text="A coordinator hands tasks to specialist agents. The server caps their number, depth, time and permissions."
+            />
+            <dl className="divide-y rounded-xl border bg-card text-sm">
+              {[
+                ["Permissions", "An agent never gets more than its caller has"],
+                ["Agent output", "Always treated as untrusted data"],
+                ["Risky tools", "Wait for a person to approve them"],
+                ["Failures", "Stop the run, or finish unrelated tasks"],
+              ].map(([term, detail]) => (
+                <div key={term} className="grid grid-cols-[7.5rem_1fr] gap-4 px-5 py-3.5">
+                  <dt className="font-medium">{term}</dt>
+                  <dd className="text-subtle">{detail}</dd>
+                </div>
+              ))}
+            </dl>
+            <Button variant="outline" asChild>
+              <Link href="/multi-agent">
+                Open the Multi-Agent Lab
+                <ArrowRight />
+              </Link>
+            </Button>
+          </section>
+        </div>
+
+        <section aria-label="Learning path" className="space-y-8">
+          <SectionHeading title="A path through it" text="New to RAG? Follow these four steps in order." />
+          <ol className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+            {JOURNEY.map((step, index) => (
+              <li key={step.title} className="border-t-2 border-border pt-4">
+                <Link href={step.href} className="group block rounded-md">
+                  <span className="font-mono text-sm text-primary">{index + 1}</span>
+                  <span className="mt-1 block text-lg font-medium underline-offset-4 group-hover:underline">{step.title}</span>
+                  <span className="mt-1.5 block text-sm leading-relaxed text-subtle">{step.text}</span>
+                </Link>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
     </>
   );
 }

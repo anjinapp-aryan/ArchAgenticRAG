@@ -8,16 +8,16 @@ import { buildNodeLabelMap, getTraversedEdges } from "../helpers";
 import type { GraphNode, GraphPayload } from "../types";
 
 const TYPE_COLORS: Record<string, string> = {
-  DOCUMENT: "#6366f1",
-  SPEC: "#0ea5e9",
-  FILE: "#10b981",
-  SYMBOL: "#a855f7",
-  CONCEPT: "#f59e0b",
-  ORGANIZATION: "#ec4899",
+  DOCUMENT: "#8BB5FF",
+  SPEC: "#12D6C5",
+  FILE: "#27C98A",
+  SYMBOL: "#B196FF",
+  CONCEPT: "#F5B942",
+  ORGANIZATION: "#F28FB4",
 };
 
 function colorForType(type: string) {
-  return TYPE_COLORS[type.toUpperCase()] || "#64748b";
+  return TYPE_COLORS[type.toUpperCase()] || "#94A3B8";
 }
 
 export function GraphVisualizer({
@@ -106,11 +106,11 @@ export function GraphVisualizer({
               <span
                 className={
                   graph.cache_hit
-                    ? "font-semibold text-emerald-600 dark:text-emerald-400"
-                    : "font-semibold text-blue-600 dark:text-blue-400"
+                    ? "font-semibold text-emerald-400"
+                    : "font-semibold text-blue-400"
                 }
               >
-                {graph.cache_hit ? "Cache HIT" : "Freshly Built & Cached"}
+                {graph.cache_hit ? "loaded from cache" : "built for this run"}
               </span>{" "}
               · {graph.chunks_indexed} chunks indexed
             </CardDescription>
@@ -118,7 +118,7 @@ export function GraphVisualizer({
           {onRebuild && (
             <Button size="sm" variant="outline" onClick={onRebuild} disabled={isRebuilding}>
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${isRebuilding ? "animate-spin" : ""}`} />
-              Rebuild Cache
+              Rebuild graph
             </Button>
           )}
         </div>
@@ -128,7 +128,7 @@ export function GraphVisualizer({
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-muted-foreground font-medium">Query entities:</span>
             {graph.query_entities.map((ent) => (
-              <span key={ent} className="rounded-full border bg-primary/10 px-2 py-0.5 font-mono text-[11px]">
+              <span key={ent} className="rounded-full border bg-primary/10 px-2 py-0.5 font-mono text-xs">
                 {ent}
               </span>
             ))}
@@ -136,14 +136,14 @@ export function GraphVisualizer({
         )}
 
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-          <div className="lg:col-span-2 overflow-hidden rounded-lg border bg-muted/20">
-            <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-[340px]" role="img" aria-label="Knowledge Graph">
+          <div className="lg:col-span-2 overflow-x-auto rounded-lg border bg-muted/20">
+            <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full min-w-[620px]" role="group" aria-label="Knowledge graph">
               <defs>
                 <marker id="kg-arrow" viewBox="0 0 10 10" refX="19" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
                   <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
                 </marker>
                 <marker id="kg-arrow-active" viewBox="0 0 10 10" refX="19" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#0ea5e9" />
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="hsl(var(--primary))" />
                 </marker>
               </defs>
 
@@ -161,7 +161,7 @@ export function GraphVisualizer({
                       y1={a.y}
                       x2={b.x}
                       y2={b.y}
-                      stroke={active ? "#0ea5e9" : "#94a3b8"}
+                      stroke={active ? "hsl(var(--primary))" : "#94a3b8"}
                       strokeOpacity={active ? 0.9 : 0.3}
                       strokeWidth={active ? 2 : 1}
                       markerEnd={active ? "url(#kg-arrow-active)" : "url(#kg-arrow)"}
@@ -171,8 +171,8 @@ export function GraphVisualizer({
                         x={mx}
                         y={my - 4}
                         textAnchor="middle"
-                        fontSize="8.5"
-                        className="fill-sky-600 dark:fill-sky-400 font-semibold"
+                        fontSize="10"
+                        className="fill-primary font-semibold"
                       >
                         {edge.relation}
                       </text>
@@ -207,7 +207,7 @@ export function GraphVisualizer({
                       <circle
                         r={r + 5}
                         fill="none"
-                        stroke={isSelected ? "#0ea5e9" : fill}
+                        stroke={isSelected ? "hsl(var(--primary))" : fill}
                         strokeWidth="2"
                         strokeDasharray={node.matched ? undefined : "3 2"}
                         opacity="0.85"
@@ -217,13 +217,13 @@ export function GraphVisualizer({
                       r={r}
                       fill={fill}
                       fillOpacity={node.traversed ? 0.95 : 0.45}
-                      stroke="#fff"
+                      stroke="hsl(var(--background))"
                       strokeWidth="1.5"
                     />
                     <text
                       y={r + 12}
                       textAnchor="middle"
-                      fontSize={node.matched ? "10.5" : "9"}
+                      fontSize={node.matched ? "12" : "11"}
                       fontWeight={node.matched ? "700" : "500"}
                       className="fill-foreground"
                     >
@@ -233,7 +233,7 @@ export function GraphVisualizer({
                 );
               })}
             </svg>
-            <div className="flex flex-wrap items-center gap-3 border-t bg-background/80 px-3 py-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3 border-t bg-background/80 px-3 py-1.5 text-xs">
               {presentTypes.map((t) => (
                 <span key={t} className="inline-flex items-center gap-1.5 text-muted-foreground">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: colorForType(t) }} />
@@ -251,7 +251,7 @@ export function GraphVisualizer({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-sm">{selectedNode.label}</span>
                     <span
-                      className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white"
+                      className="rounded-full px-2 py-0.5 text-xs font-semibold text-background"
                       style={{ backgroundColor: colorForType(selectedNode.type) }}
                     >
                       {selectedNode.type}
@@ -259,16 +259,16 @@ export function GraphVisualizer({
                   </div>
                   <div className="mt-1 flex gap-1.5">
                     {selectedNode.matched && (
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-semibold text-emerald-300">
                         Matched seed
                       </span>
                     )}
                     {selectedNode.traversed && !selectedNode.matched && (
-                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-                        K-hop neighbor
+                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-xs font-semibold text-sky-300">
+                        Neighbor
                       </span>
                     )}
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                       degree {selectedNode.degree}
                     </span>
                   </div>
@@ -277,12 +277,12 @@ export function GraphVisualizer({
                   <p className="text-muted-foreground leading-relaxed">{selectedNode.description}</p>
                 )}
                 <div>
-                  <p className="font-medium text-muted-foreground uppercase tracking-wide text-[10px] mb-1">
-                    Supporting Chunks ({selectedNode.chunk_ids.length})
+                  <p className="font-medium text-muted-foreground text-xs mb-1">
+                    Supporting chunks ({selectedNode.chunk_ids.length})
                   </p>
                   <div className="flex flex-wrap gap-1">
                     {selectedNode.chunk_ids.map((cid) => (
-                      <span key={cid} className="inline-flex items-center gap-1 rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">
+                      <span key={cid} className="inline-flex items-center gap-1 rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-xs">
                         <Database className="h-2.5 w-2.5" />
                         {cid}
                       </span>
@@ -290,12 +290,12 @@ export function GraphVisualizer({
                   </div>
                 </div>
                 <div>
-                  <p className="font-medium text-muted-foreground uppercase tracking-wide text-[10px] mb-1">
-                    Connected Edges ({relatedEdges.length})
+                  <p className="font-medium text-muted-foreground text-xs mb-1">
+                    Connections ({relatedEdges.length})
                   </p>
-                  <div className="max-h-[160px] space-y-1.5 overflow-y-auto pr-1">
+                  <div role="region" tabIndex={0} aria-label="Connections" className="max-h-[260px] space-y-1.5 overflow-y-auto pr-1">
                     {relatedEdges.map((e, i) => (
-                      <div key={i} className="rounded border bg-muted/30 px-2 py-1.5 text-[10px] space-y-1">
+                      <div key={i} className="rounded border bg-muted/30 px-2 py-1.5 text-xs space-y-1">
                         <div className="font-medium text-foreground">
                           {labelFor(e.source)}{" "}
                           <span className="font-mono text-primary font-semibold">[{e.relation}]</span>{" "}
@@ -311,7 +311,7 @@ export function GraphVisualizer({
                             {e.chunk_ids.map((cid) => (
                               <span
                                 key={cid}
-                                className="rounded border bg-background px-1 py-0.5 font-mono text-[9px] text-muted-foreground"
+                                className="rounded border bg-background px-1 py-0.5 font-mono text-xs text-muted-foreground"
                               >
                                 {cid}
                               </span>
@@ -331,7 +331,7 @@ export function GraphVisualizer({
 
         <div className="rounded-lg border bg-muted/20 p-3 space-y-2 text-xs">
           <p className="font-semibold text-foreground">
-            Traversed Relationships ({traversedEdges.length}
+            Relationships followed ({traversedEdges.length}
             {traversedEdges.length > 15 ? "; first 15 included in LLM prompt" : " included in LLM prompt"})
           </p>
           {traversedEdges.length === 0 ? (
@@ -339,7 +339,12 @@ export function GraphVisualizer({
               No edges were traversed for this query (answer relied on seed nodes or hybrid backfill).
             </p>
           ) : (
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            <div
+              role="region"
+              tabIndex={0}
+              aria-label="Relationships followed"
+              className="grid max-h-80 grid-cols-1 gap-2 overflow-y-auto md:grid-cols-2"
+            >
               {traversedEdges.map((edge, idx) => (
                 <div
                   key={`${edge.source}-${edge.target}-${edge.relation}-${idx}`}
@@ -347,13 +352,13 @@ export function GraphVisualizer({
                 >
                   <div className="font-medium text-foreground">
                     {labelFor(edge.source)}{" "}
-                    <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                    <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-sky-300">
                       {edge.relation}
                     </span>{" "}
                     {labelFor(edge.target)}
                   </div>
                   {edge.evidence && (
-                    <p className="text-[11px] text-muted-foreground leading-snug">
+                    <p className="text-xs text-muted-foreground leading-snug">
                       {edge.evidence}
                     </p>
                   )}
@@ -362,7 +367,7 @@ export function GraphVisualizer({
                       {edge.chunk_ids.map((cid) => (
                         <span
                           key={cid}
-                          className="inline-flex items-center gap-1 rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                          className="inline-flex items-center gap-1 rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
                         >
                           <Database className="h-2.5 w-2.5" />
                           {cid}

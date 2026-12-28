@@ -9,11 +9,9 @@ import {
 } from "@/components/ui/select";
 import { SplitStrategyList } from "@/app/experiment/types/text-splitting";
 import type { SplitStrategy, SplitStrategyItem } from "@/app/experiment/types/text-splitting";
-import Link from "next/link";
-import Image from "next/image";
-import Langchain from "@/components/langchain.svg";
 
-export const StrategySelector = () => {
+/** `id` is the id its `<label htmlFor>` points at. */
+export const StrategySelector = ({ id }: { id: string }) => {
   const { strategy, setStrategy } = useTextSplittingStore();
 
   const handleStrategyChange = (value: SplitStrategy) => {
@@ -21,35 +19,20 @@ export const StrategySelector = () => {
   };
 
   return (
-    <>
-      <Select value={strategy} onValueChange={handleStrategyChange}>
-        <SelectTrigger className="w-[254px]">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {SplitStrategyList.map((item: SplitStrategyItem) => {
-            const { key, value, disabled } = item;
-            return (
-              <SelectItem key={key} value={key} disabled={disabled}>
-                {value}
-              </SelectItem>
-            );
-          })}
-        </SelectContent>
-      </Select>
-      <Link
-        href="https://js.langchain.com/docs/how_to#text-splitters"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="cursor-pointer"
-      >
-        <Image
-          src={Langchain}
-          alt="LangChain"
-          title="LangChain Splitter Docs"
-          className="w-8 h-8"
-        />
-      </Link>
-    </>
+    <Select value={strategy} onValueChange={handleStrategyChange}>
+      <SelectTrigger id={id}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {SplitStrategyList.map((item: SplitStrategyItem) => {
+          const { key, value, disabled } = item;
+          return (
+            <SelectItem key={key} value={key} disabled={disabled}>
+              {value}
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
   );
 };

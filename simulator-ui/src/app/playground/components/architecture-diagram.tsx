@@ -27,17 +27,17 @@ function statusStyles(status?: TraceStatus, isRunning?: boolean) {
   }
   switch (status) {
     case "completed":
-      return { fill: "rgba(16, 185, 129, 0.12)", stroke: "#10b981", text: "text-emerald-600 dark:text-emerald-400", badge: "OK" };
+      return { fill: "hsl(var(--success) / 0.12)", stroke: "hsl(var(--success))", text: "text-emerald-400", badge: "OK" };
     case "retried":
-      return { fill: "rgba(59, 130, 246, 0.12)", stroke: "#3b82f6", text: "text-blue-600 dark:text-blue-400", badge: "RETRY" };
+      return { fill: "hsl(var(--info) / 0.12)", stroke: "hsl(var(--info))", text: "text-blue-400", badge: "RETRY" };
     case "skipped":
-      return { fill: "rgba(245, 158, 11, 0.12)", stroke: "#f59e0b", text: "text-amber-600 dark:text-amber-400", badge: "SKIP" };
+      return { fill: "hsl(var(--warning) / 0.12)", stroke: "hsl(var(--warning))", text: "text-amber-400", badge: "SKIP" };
     case "fallback":
-      return { fill: "rgba(245, 158, 11, 0.14)", stroke: "#d97706", text: "text-amber-700 dark:text-amber-300", badge: "FALLBACK" };
+      return { fill: "hsl(var(--warning) / 0.16)", stroke: "hsl(var(--warning))", text: "text-amber-300", badge: "FALLBACK" };
     case "error":
-      return { fill: "rgba(239, 68, 68, 0.12)", stroke: "#ef4444", text: "text-red-600 dark:text-red-400", badge: "ERR" };
+      return { fill: "hsl(var(--destructive) / 0.12)", stroke: "hsl(var(--destructive))", text: "text-red-400", badge: "ERR" };
     default:
-      return { fill: "hsl(var(--muted) / 0.6)", stroke: "hsl(var(--border))", text: "text-muted-foreground", badge: "" };
+      return { fill: "hsl(var(--elevated))", stroke: "hsl(var(--input))", text: "text-muted-foreground", badge: "" };
   }
 }
 
@@ -127,7 +127,13 @@ export function ArchitectureDiagram({
   const interactive = Boolean(onSelectNode || onSelectEdge || onHoverNode);
 
   return (
-    <div className="w-full overflow-x-auto rounded-lg border bg-background/60 p-3">
+    <div
+      className="canvas-grid w-full overflow-x-auto rounded-lg border p-3"
+      // A static diagram has nothing focusable inside, so the scroll area itself takes focus.
+      tabIndex={interactive ? undefined : 0}
+      role={interactive ? undefined : "region"}
+      aria-label={interactive ? undefined : `${strategy} RAG diagram, scrollable`}
+    >
       <svg
         viewBox={`0 0 ${plan.canvas2d.width} ${plan.canvas2d.height}`}
         className="w-full min-w-[640px] h-auto"
@@ -139,7 +145,7 @@ export function ArchitectureDiagram({
             <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" className="text-muted-foreground" />
           </marker>
           <marker id={`arrow-active-${strategy}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="#06b6d4" />
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="hsl(var(--primary))" />
           </marker>
         </defs>
 
@@ -159,6 +165,8 @@ export function ArchitectureDiagram({
           let d = "";
           let lx = 0;
           let ly = 0;
+          // A label wider than the gap would sit on top of the nodes; it stays in the accessible name.
+          let isLabelVisible = true;
 
           if (fx === tx) {
             const sx = fx + fw / 2;
@@ -193,6 +201,7 @@ export function ArchitectureDiagram({
             d = `M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ey}, ${ex} ${ey}`;
             lx = mx;
             ly = (sy + ey) / 2 - 8;
+            isLabelVisible = (edge.label?.length ?? 0) * 5.4 <= ex - sx;
           }
 
           const isEdgeSelected = selectedEdgeId === edge.id;
@@ -223,7 +232,7 @@ export function ArchitectureDiagram({
               }
               className={
                 onSelectEdge
-                  ? "cursor-pointer focus:outline-none [&:focus-visible>path.edge-line]:stroke-cyan-400 [&:focus-visible>path.edge-line]:stroke-[3.5px]"
+                  ? "cursor-pointer focus:outline-none [&:focus-visible>path.edge-line]:stroke-primary [&:focus-visible>path.edge-line]:stroke-[3.5px]"
                   : undefined
               }
             >
@@ -245,7 +254,7 @@ export function ArchitectureDiagram({
                 }`}
                 d={d}
                 fill="none"
-                stroke={isHighlighted ? "#06b6d4" : "currentColor"}
+                stroke={isHighlighted ? "hsl(var(--primary))" : "currentColor"}
                 strokeWidth={isActiveEdge ? 3.0 : isHighlighted ? 2.6 : 1.75}
                 strokeDasharray={edge.dashed ? "5 4" : undefined}
                 markerEnd={
@@ -258,7 +267,7 @@ export function ArchitectureDiagram({
                 <path
                   d={d}
                   fill="none"
-                  stroke="#22d3ee"
+                  stroke="hsl(var(--primary))"
                   strokeWidth={2.5}
                   strokeDasharray="6 6"
                   opacity={0.85}
@@ -266,15 +275,18 @@ export function ArchitectureDiagram({
                   style={{ animationDuration: pulseDuration }}
                 />
               )}
-              {edge.label && (
+              {edge.label && (isLabelVisible || isEdgeSelected) && (
                 <text
                   x={lx}
                   y={ly}
                   textAnchor="middle"
-                  fontSize="10"
+                  fontSize="11"
+                  stroke="hsl(var(--background))"
+                  strokeWidth={4}
+                  paintOrder="stroke"
                   className={
                     isHighlighted
-                      ? "fill-cyan-600 dark:fill-cyan-400 font-semibold"
+                      ? "fill-primary font-semibold"
                       : "fill-muted-foreground font-medium"
                   }
                 >
@@ -301,18 +313,18 @@ export function ArchitectureDiagram({
           const isHovered = hoveredNodeId === node.id;
           const fill =
             isCompletedStep && !st && !isRunning
-              ? "rgba(16, 185, 129, 0.10)"
+              ? "hsl(var(--success) / 0.1)"
               : style.fill;
           const stroke = isSelected
-            ? "#06b6d4"
+            ? "hsl(var(--primary))"
             : isFailedStep
-            ? "#ef4444"
+            ? "hsl(var(--destructive))"
             : isActiveStep
-            ? "#06b6d4"
+            ? "hsl(var(--primary))"
             : isHovered
-            ? "#38bdf8"
+            ? "hsl(var(--info))"
             : isCompletedStep && !st && !isRunning
-            ? "#10b981"
+            ? "hsl(var(--success))"
             : style.stroke;
           const strokeWidth =
             isSelected || isActiveStep || isFailedStep
@@ -338,7 +350,7 @@ export function ArchitectureDiagram({
               transform={`translate(${node.position2d.x}, ${node.position2d.y})`}
               className={
                 interactive
-                  ? "cursor-pointer focus:outline-none [&:focus-visible>rect.node-box]:stroke-cyan-400 [&:focus-visible>rect.node-box]:stroke-[3px]"
+                  ? "cursor-pointer focus:outline-none [&:focus-visible>rect.node-box]:stroke-primary [&:focus-visible>rect.node-box]:stroke-[3px]"
                   : undefined
               }
               role={onSelectNode ? "button" : undefined}
@@ -367,7 +379,7 @@ export function ArchitectureDiagram({
                   height={h + 10}
                   rx={13}
                   fill="none"
-                  stroke="#06b6d4"
+                  stroke="hsl(var(--primary))"
                   strokeWidth={2}
                   opacity={0.85}
                   className={
@@ -390,7 +402,7 @@ export function ArchitectureDiagram({
                   height={h + 8}
                   rx={12}
                   fill="none"
-                  stroke="#ef4444"
+                  stroke="hsl(var(--destructive))"
                   strokeWidth={2}
                   opacity={0.9}
                 />
@@ -403,7 +415,7 @@ export function ArchitectureDiagram({
                   height={h + 6}
                   rx={11}
                   fill="none"
-                  stroke="#10b981"
+                  stroke="hsl(var(--success))"
                   strokeWidth={1.5}
                   opacity={0.65}
                 />
@@ -416,7 +428,7 @@ export function ArchitectureDiagram({
                   height={h + 6}
                   rx={12}
                   fill="none"
-                  stroke="#06b6d4"
+                  stroke="hsl(var(--primary))"
                   strokeWidth="1.5"
                   strokeDasharray="4 3"
                   opacity="0.85"
@@ -446,7 +458,7 @@ export function ArchitectureDiagram({
                   x={w / 2}
                   y={h / 2 + 12}
                   textAnchor="middle"
-                  fontSize="9.5"
+                  fontSize="11"
                   className="fill-muted-foreground"
                 >
                   {node.sublabel}
@@ -455,7 +467,7 @@ export function ArchitectureDiagram({
               {style.badge && (
                 <g transform={`translate(${w - 36}, -9)`}>
                   <rect width="34" height="16" rx={8} fill={style.stroke} />
-                  <text x="17" y="11" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#fff">
+                  <text x="17" y="11" textAnchor="middle" fontSize="10" fontWeight="700" fill="hsl(var(--background))">
                     {style.badge}
                   </text>
                 </g>

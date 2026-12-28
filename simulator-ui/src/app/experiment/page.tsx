@@ -1,26 +1,23 @@
-import { Suspense } from "react"
-import { Header } from "@/app/components/header"
-import { Footer } from "@/app/components/footer"
-import { ExperimentContent } from "./components/experiment-content"
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PageHeader } from "@/app/components/page-header";
+import { ExperimentContent } from "./components/experiment-content";
+
+export const metadata: Metadata = {
+  title: "Pipeline Lab",
+  description: "Step through text splitting, embedding, semantic search and context generation.",
+};
 
 export default function ExperimentPage() {
   return (
-    <>
-      <Header />
-      <main className="container max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 pt-20">
-        <div className="space-y-6">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight">RAG Playground</h1>
-            <p className="text-muted-foreground">
-              Explore each RAG step in order. Each tab feeds the next.
-            </p>
-          </div>
-          <Suspense fallback={null}>
-            <ExperimentContent />
-          </Suspense>
-        </div>
-      </main>
-      <Footer />
-    </>
-  )
-} 
+    <div className="page-shell">
+      <PageHeader
+        title="Pipeline Lab"
+        description="Work through retrieval one stage at a time. Each stage feeds the next."
+      />
+      <Suspense fallback={<p className="text-sm text-subtle">Loading the lab…</p>}>
+        <ExperimentContent />
+      </Suspense>
+    </div>
+  );
+}

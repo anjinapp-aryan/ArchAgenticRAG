@@ -1,119 +1,46 @@
-# RAG Playground
+# ArchAgenticRAG web app
 
-An interactive visualization tool for understanding Retrieval-Augmented Generation (RAG) pipelines. This project helps developers and researchers explore and debug each step of the RAG process through hands-on experiments and real-time demonstrations.
+The Next.js front end of [ArchAgenticRAG](https://github.com/anjinapp-aryan/ArchAgenticRAG): run, compare and study RAG architectures.
 
-![screenshot](./doc/image/screenshot.jpeg)
+| Route | What it does |
+|---|---|
+| `/` | Overview of the five architectures and the labs |
+| `/playground` | Run Naive, Advanced, Modular, Graph or Agentic RAG, or compare them on one question |
+| `/experiment` | Pipeline Lab: split, embed, search and generate, one stage at a time |
+| `/multi-agent` | Multi-Agent Lab: a coordinator and specialist agents under fixed limits |
+| `/evaluation` | Recorded results of the controlled experiments |
+| `/learn` | How the architectures differ |
+| `/credits` | Open source components and their licenses |
 
-## Features
+## Run it
 
-- **Text Splitting Visualization**: Watch how documents are split into meaningful chunks while preserving semantic coherence and context
-- **Vector Embedding Analysis**: See how text is transformed into numerical vectors and visualize their relationships in high-dimensional space
-- **Semantic Search Demo**: Experience real-time vector similarity search and understand how relevant context is retrieved from your knowledge base
-- **Context Generation**: Observe how LLMs combine retrieved context with user queries to generate accurate, contextual responses
-
-## Tech Stack
-
-- **Framework**: Next.js 14 with App Router
-- **Language**: TypeScript
-- **Styling**: TailwindCSS
-- **UI Components**: shadcn/ui
-- **Vector Operations**: Transformers.js
-- **Text Processing**: LangChain
-- **Markdown Rendering**: markdown-it
-
-## Getting Started
-
-1. Clone the repository:
+Start the backend from the repository root:
 
 ```bash
-git clone https://github.com/Kain-90/RAG-Play
-cd RAG-Play
+.venv/Scripts/uvicorn archagenticrag.playground.server:app --reload --port 8000
 ```
 
-2. Install dependencies:
+Then the web app, with Node 24:
 
 ```bash
-npm install
-# or
-yarn install
-# or
-pnpm install
-```
-
-3. Set up environment variables:
-
-```bash
-cp .env.example .env
-```
-
-4. Start the development server:
-
-```bash
+cd simulator-ui
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
 ```
 
-5. Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The app reads `SIMULATOR_API_URL` (default `http://localhost:8000`), `PLAYGROUND_API_TOKEN` and `BFF_RATE_LIMIT_RPM` on the server. LLM keys belong to the backend only; see [PROVIDER_FAILOVER.md](../docs/ui-ux/PROVIDER_FAILOVER.md).
 
-## Project Structure
+## Check it
 
-```
-src/
-├── app/
-│   ├── experiment/           # RAG experiment pages and components
-│   │   ├── components/       # Experiment-specific components
-│   │   ├── types/            # TypeScript types for RAG operations
-│   │   └── workers/          # Web Workers for embedding computation
-│   ├── components/           # Shared components
-│   └── stores/               # Global state management
-├── components/               # UI components
-└── lib/                      # Utility functions and helpers
+```bash
+npm run lint
+npx tsc --noEmit
+npm test                         # unit tests
+npm run build && npm run test:e2e   # browser tests, needs Chrome; API calls are mocked
 ```
 
-## Key Components
-
-- **Text Splitting Tab**: Visualizes document chunking with different strategies
-- **Embedding Tab**: Demonstrates vector embedding generation and similarity computation
-- **Generation Tab**: Shows how context and queries combine for response generation
-
-## Roadmap
-
-- [x] Text chunking tab
-  - [x] Add configurable chunk size and overlap settings
-  - [x] Support multiple splitting strategies (character, recursive character)
-  - [x] Enable real-time preview of splitting results
-  - [x] Support parent-child splitting strategy
-  - [ ] Add custom delimiter-based splitting
-- [x] Embedding tab
-  - [x] Basic vector similarity visualization
-  - [x] Real-time similarity score display
-  - [x] Implement UMAP for high-dimensional vector visualization
-  - [x] Support real-time visualization updates during embedding generation
-- [x] Implement advanced retrieval and reranking features
-  - [x] Basic semantic search functionality
-  - [x] Real-time similarity scoring
-  - [ ] Support multiple reranking models (e.g., Cohere, BGE)
-  - [ ] Implement hybrid search (combining sparse and dense retrievers)
-  - [ ] Visualize reranking process and score changes
-  - [ ] Enable A/B testing of different reranking strategies
-- [x] Generation tab
-  - [x] Real-time response generation
-  - [x] Context display
-  - [x] Add configurable generation model settings (e.g., temperature, max_tokens)
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
+`scripts/build-evaluation-snapshot.mjs` refreshes the data behind `/evaluation` from the output of `eval/runners/benchmark.py --all --json`.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Acknowledgments
-
-- [LangChain](https://js.langchain.com/) for text splitting utilities
-- [Transformers.js](https://huggingface.co/docs/transformers.js) for embedding models
-- [shadcn/ui](https://ui.shadcn.com/) for the component library
+The Pipeline Lab and the original application shell are adapted from [RAG-Play](https://github.com/Kain-90/RAG-Play), MIT License, Copyright (c) 2024 Kain Shu. The notice is kept in [LICENSE](LICENSE). Other components are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

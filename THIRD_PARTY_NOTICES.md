@@ -63,8 +63,13 @@ Both projects are MIT licensed. Their notice is reproduced here:
 | umap-learn | BSD-3-Clause | 2D embedding-space projection (`simulator-api/`) |
 | bm25s, rank-bm25, faiss-cpu | MIT | Sparse BM25 and dense vector indexing for FlashRAG simulator (`simulator-api/`) |
 | three 0.170.0, @types/three 0.170.0 | MIT | WebGL 3D rendering foundation for `simulator-ui/` (`src/app/playground/components/three/`) |
-| @react-three/fiber 8.18.0 | MIT | React 18 reconciler for Three.js (`simulator-ui/`) |
-| @react-three/drei 9.122.0 | MIT | OrbitControls and offline-safe HTML labels for R3F (`simulator-ui/`) |
+| @react-three/fiber 9.8.2 | MIT | React 19 reconciler for Three.js (`simulator-ui/`) |
+| @react-three/drei 10.7.9 | MIT | OrbitControls and offline-safe HTML labels for R3F (`simulator-ui/`) |
+| next 15.5.31, react and react-dom 19.2.9 | MIT | Web framework (`simulator-ui/`) |
+| @langchain/core, @langchain/textsplitters | MIT | Text splitting in the Pipeline Lab (`simulator-ui/`) |
+| Inter, Space Grotesk, JetBrains Mono (variable, latin subset) | OFL-1.1 | Self-hosted fonts; licence texts in `simulator-ui/src/app/fonts/OFL-*.txt` |
+| @playwright/test | Apache-2.0 | Browser tests, development only (`simulator-ui/`) |
+| axe-core, @axe-core/playwright | MPL-2.0 | Accessibility tests, development only, unmodified (`simulator-ui/`) |
 
 ## Services (not redistributed)
 

@@ -12,17 +12,17 @@ export interface SplitStrategyItem {
 export const SplitStrategyList: SplitStrategyItem[] = [
   {
     key: "character",
-    value: "Fixed Character",
+    value: "Fixed character",
     disabled: false,
   },
   {
     key: "recursive-character",
-    value: "Recursive Character",
+    value: "Recursive character",
     disabled: false,
   },
   {
     key: "parent-child",
-    value: "Parent-Child",
+    value: "Parent-child",
     disabled: false,
   },
 ];
@@ -45,10 +45,6 @@ export interface Separator {
   charInput: string;
   char: string;
   display: string;
-  style?: {
-    bg: string;
-    text: string;
-  };
 }
 
 export const DEFAULT_SEPARATORS: Separator[] = [
@@ -57,30 +53,18 @@ export const DEFAULT_SEPARATORS: Separator[] = [
     charInput: String.raw`\n\n`,
     char: "\n\n",
     display: "¶¶",
-    style: {
-      bg: "bg-yellow-200",
-      text: "text-yellow-700",
-    },
   },
   {
     id: "single-break",
     charInput: String.raw`\n`,
     char: "\n",
     display: "¶",
-    style: {
-      bg: "bg-blue-200",
-      text: "text-blue-700",
-    },
   },
   {
     id: "space",
     charInput: " ",
     char: " ",
     display: "␣",
-    style: {
-      bg: "bg-green-200",
-      text: "text-green-700",
-    },
   },
 ];
 
@@ -90,10 +74,6 @@ export const EVERY_CHARACTER_SEPARATOR: Separator = {
   charInput: "",
   char: "",
   display: "Every char",
-  style: {
-    bg: "bg-purple-200",
-    text: "text-purple-700",
-  },
 };
 
 /** Single-choice options for the Fixed Character strategy. */

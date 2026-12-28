@@ -18,6 +18,7 @@ import {
   ExtendedChartOptions,
   QueryLinksPluginOptions,
 } from "@/app/experiment/types/chart";
+import { CHART_THEME } from "@/app/experiment/constants/chart-theme";
 
 // UMAP distorts distances, so the caller supplies the true top matches to link.
 const queryLinksPlugin: Plugin<"scatter"> = {
@@ -40,10 +41,9 @@ const queryLinksPlugin: Plugin<"scatter"> = {
     const startX = scales.x.getPixelForValue(query.x);
     const startY = scales.y.getPixelForValue(query.y);
 
-    // Draw dashed lines with more visible style
     ctx.save();
-    ctx.strokeStyle = "rgba(128, 128, 128, 0.7)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = CHART_THEME.link;
+    ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 5]);
     ctx.beginPath();
 
@@ -91,7 +91,7 @@ const LowVectorVisualization: FC<LowVectorVisualizationProps> = ({
           title: point.title,
           details: point.details,
         })),
-        backgroundColor: "rgba(75, 192, 192, 0.6)",
+        backgroundColor: CHART_THEME.chunk,
         pointRadius: 6,
         pointHoverRadius: 8,
       },
@@ -108,7 +108,7 @@ const LowVectorVisualization: FC<LowVectorVisualizationProps> = ({
             details: query.details,
           },
         ],
-        backgroundColor: "rgba(255, 99, 132, 0.8)",
+        backgroundColor: CHART_THEME.query,
         pointRadius: 8,
         pointHoverRadius: 10,
       });
@@ -140,12 +140,19 @@ const LowVectorVisualization: FC<LowVectorVisualizationProps> = ({
     plugins: {
       legend: {
         position: "top" as const,
+        labels: { color: CHART_THEME.text, font: { size: 12 } },
       },
       // Title renders outside the canvas so it aligns with sibling headings.
       title: {
         display: false,
       },
       tooltip: {
+        backgroundColor: CHART_THEME.tooltipBackground,
+        titleColor: CHART_THEME.tooltipText,
+        bodyColor: CHART_THEME.tooltipText,
+        borderColor: CHART_THEME.tooltipBorder,
+        borderWidth: 1,
+        bodyFont: { size: 12 },
         callbacks: {
           label: (context: TooltipItem<"scatter">) => {
             const point = context.raw as Vector;
@@ -173,21 +180,27 @@ const LowVectorVisualization: FC<LowVectorVisualizationProps> = ({
       x: {
         grid: {
           display: true,
-          color: "rgba(0, 0, 0, 0.1)",
+          color: CHART_THEME.grid,
         },
+        ticks: { color: CHART_THEME.text, font: { size: 12 } },
         title: {
           display: true,
-          text: "X Axis",
+          text: "UMAP 1",
+          color: CHART_THEME.text,
+          font: { size: 12 },
         },
       },
       y: {
         grid: {
           display: true,
-          color: "rgba(0, 0, 0, 0.1)",
+          color: CHART_THEME.grid,
         },
+        ticks: { color: CHART_THEME.text, font: { size: 12 } },
         title: {
           display: true,
-          text: "Y Axis",
+          text: "UMAP 2",
+          color: CHART_THEME.text,
+          font: { size: 12 },
         },
       },
     },
@@ -195,14 +208,14 @@ const LowVectorVisualization: FC<LowVectorVisualizationProps> = ({
 
   return (
     <div
-      className={cn(
-        "relative rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
-        className
-      )}
-      role="region"
-      aria-label={`${title} scatter plot`}
+      className={cn("relative rounded-md border bg-background p-3", className)}
     >
-      <Scatter options={options} data={chartData} />
+      <Scatter
+        options={options}
+        data={chartData}
+        role="img"
+        aria-label={`${title} scatter plot`}
+      />
     </div>
   );
 };

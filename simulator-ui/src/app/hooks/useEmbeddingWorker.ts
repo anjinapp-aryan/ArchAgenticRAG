@@ -14,6 +14,11 @@ import { DEFAULT_QUESTION } from "@/app/experiment/constants/embedding";
 interface UseEmbeddingWorkerProps {
   blocks: { text: string }[];
   model: EmbeddingModel;
+  /**
+   * The model is a browser download, so the worker starts only once this is true.
+   * It stays up after that, even if this turns false again.
+   */
+  enabled?: boolean;
 }
 
 export interface UseEmbeddingWorkerReturn {
@@ -31,6 +36,7 @@ export interface UseEmbeddingWorkerReturn {
 export function useEmbeddingWorker({
   blocks,
   model,
+  enabled = true,
 }: UseEmbeddingWorkerProps): UseEmbeddingWorkerReturn {
   const { setQuestionEmbedding, setBlocksEmbedding, setWorker } =
     useEmbeddingStore();
@@ -179,7 +185,7 @@ export function useEmbeddingWorker({
   );
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !enabled) return;
 
     if (!workerRef.current) {
       const newWorker = new Worker(
@@ -215,7 +221,7 @@ export function useEmbeddingWorker({
     return () => {
       workerRef.current = null;
     };
-  }, [model, handleWorkerMessage, setWorker, blocks, debouncedGetEmbedding]);
+  }, [enabled, model, handleWorkerMessage, setWorker, blocks, debouncedGetEmbedding]);
 
   useEffect(() => {
     return () => {

@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useEffect } from "react";
 import { ParentGroup } from "./ParentGroup";
 import { ChunkBlock } from "./ChunkBlock";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 export const GeneratedChunks = () => {
   const {
@@ -170,89 +171,56 @@ export const GeneratedChunks = () => {
       avgChildrenPerParent,
     };
   }, [blocks, strategy]);
+  const stats =
+    strategy === "parent-child" && parentChildStats
+      ? [
+          { label: "Parents", value: parentChildStats.parentCount },
+          { label: "Children", value: parentChildStats.childCount },
+          {
+            label: "Children per parent",
+            value: parentChildStats.avgChildrenPerParent,
+          },
+          { label: "Avg. overlap", value: `${overlapStats.average} chars` },
+        ]
+      : [
+          { label: "Chunks", value: blocks.length },
+          {
+            label: "Avg. size",
+            value: `${
+              blocks.length > 0
+                ? Math.round(
+                    blocks.reduce((acc, block) => acc + block.text.length, 0) /
+                      blocks.length
+                  )
+                : 0
+            } chars`,
+          },
+          { label: "Overlapping", value: overlapStats.total },
+          { label: "Avg. overlap", value: `${overlapStats.average} chars` },
+        ];
+
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <label className="text-sm font-medium">Split Result</label>
-        <div className="text-xs text-muted-foreground">
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h3 className="field-label">Split result</h3>
+        <p className="text-xs text-muted-foreground">
           Hover a chunk to find it in your text.
-        </div>
+        </p>
       </div>
-      {/* Padding lives on the frame, not the scroller, so text never touches the border mid-scroll. */}
-      <div className="flex max-h-screen flex-col rounded-lg border-2 border-dashed border-muted-foreground/25 bg-muted/5 py-4">
-        <div className="min-h-0 flex-1 overflow-y-auto px-4">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4 pb-3 border-b border-border/50">
-            {strategy === "parent-child" && parentChildStats ? (
-              <>
-                <div className="flex items-center gap-2 bg-muted px-3 py-1.5 rounded-md">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Parents
-                  </span>
-                  <span className="text-sm font-semibold">
-                    {parentChildStats.parentCount}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 bg-muted px-3 py-1.5 rounded-md">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Children
-                  </span>
-                  <span className="text-sm font-semibold">
-                    {parentChildStats.childCount}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 bg-muted px-3 py-1.5 rounded-md">
-                  <span className="text-xs font-medium">Children per Parent</span>
-                  <span className="text-sm font-semibold">
-                    {parentChildStats.avgChildrenPerParent}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 bg-muted px-3 py-1.5 rounded-md">
-                  <span className="text-xs font-medium">Avg. Overlap</span>
-                  <span className="text-sm font-semibold">
-                    {overlapStats.average} chars
-                  </span>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center gap-2 bg-muted px-3 py-1.5 rounded-md">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Chunks
-                  </span>
-                  <span className="text-sm font-semibold">{blocks.length}</span>
-                </div>
-                <div className="flex items-center gap-2 bg-muted px-3 py-1.5 rounded-md">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Avg. Size
-                  </span>
-                  <span className="text-sm font-semibold">
-                    {blocks.length > 0
-                      ? Math.round(
-                          blocks.reduce(
-                            (acc, block) => acc + block.text.length,
-                            0
-                          ) / blocks.length
-                        )
-                      : 0}{" "}
-                    chars
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 bg-muted px-3 py-1.5 rounded-md">
-                  <span className="text-xs font-medium">Overlapping</span>
-                  <span className="text-sm font-semibold">
-                    {overlapStats.total}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 bg-muted px-3 py-1.5 rounded-md">
-                  <span className="text-xs font-medium">Avg. Overlap</span>
-                  <span className="text-sm font-semibold">
-                    {overlapStats.average} chars
-                  </span>
-                </div>
-              </>
+      <div className="flex h-[28rem] flex-col rounded-md border bg-background lg:h-[36rem]">
+        <dl className="grid shrink-0 grid-cols-2 gap-x-4 gap-y-2 border-b px-4 py-3 sm:grid-cols-4">
+          {stats.map((stat) => (
+            <div key={stat.label}>
+              <dt className="text-xs text-subtle">{stat.label}</dt>
+              <dd className="text-sm font-semibold tabular-nums">{stat.value}</dd>
+            </div>
+          ))}
+        </dl>
+        <ScrollArea label="Split chunks" className="min-h-0 flex-1">
+          <div className="space-y-3 p-4 text-sm leading-loose">
+            {blocks.length === 0 && (
+              <p className="text-subtle">No chunks yet. Add text to split.</p>
             )}
-          </div>
-          <div className="text-base leading-relaxed">
             {strategy === "parent-child"
               ? (() => {
                   const parentGroups: { [key: number]: EnhancedTextBlock[] } = {};
@@ -285,7 +253,7 @@ export const GeneratedChunks = () => {
                   />
                 ))}
           </div>
-        </div>
+        </ScrollArea>
       </div>
     </div>
   );

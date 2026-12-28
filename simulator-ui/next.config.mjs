@@ -29,6 +29,8 @@ const nextConfig = {
       sharp$: false,
       "onnxruntime-node$": false,
       "onnxruntime-web/node$": false,
+      // Optional peer of langsmith (pulled in by @langchain/core); never used here.
+      ws$: false,
     };
     if (!isServer) {
       config.resolve.alias["onnxruntime-web$"] = path.resolve(

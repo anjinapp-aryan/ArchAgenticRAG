@@ -22,57 +22,66 @@ export function LoadingPanel({
     return null;
   }
 
+  const isReady = ["idle", "embedding", "loading-model-complete"].includes(
+    loadingState.status
+  );
+
   return (
-    <div className="flex flex-col space-y-3 p-4 bg-muted/50 rounded-lg border border-border">
-      <div className="flex items-center justify-between">
+    <div className="space-y-3 rounded-md border bg-background p-4" role="status">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium">
-            {loadingState.status === "loading-model" && "Loading model in your browser…"}
-            {["idle", "embedding", "loading-model-complete"].includes(
-              loadingState.status
-            ) && "Model ready"}
+            {loadingState.status === "loading-model" && "Loading the model in your browser…"}
+            {isReady && "Model ready"}
             {loadingState.status === "error" && "Model failed to load"}
           </span>
-          {["idle", "embedding", "loading-model-complete"].includes(
-            loadingState.status
-          ) && <Check className="h-4 w-4 text-green-500" />}
+          {isReady && <Check className="h-4 w-4 text-success" aria-hidden />}
         </div>
         {loadingProgress > 0 && loadingProgress < 100 && (
-          <span className="text-sm font-medium">{loadingProgress}%</span>
+          <span className="text-sm tabular-nums text-subtle">{loadingProgress}%</span>
         )}
       </div>
 
+      {loadingState.status === "error" && loadingState.error && (
+        <p className="text-sm text-destructive">{loadingState.error}</p>
+      )}
+
       {loadingState.status === "loading-model" && (
-        <Progress value={loadingProgress} className="w-full" />
+        <Progress
+          value={loadingProgress}
+          aria-label="Model download progress"
+          className="w-full"
+        />
       )}
 
       {fileProgresses.size > 0 && (
-        <div className="space-y-2 text-xs text-muted-foreground">
+        <div className="space-y-2 text-xs text-subtle">
           <div className="flex items-center justify-between text-sm text-foreground">
-            <span>Model Files</span>
+            <span>Model files</span>
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 px-2"
+              className="h-8 px-2"
               onClick={onToggleExpanded}
-              aria-label={isLoadingExpanded ? "Hide files" : "Show files"}
+              aria-expanded={isLoadingExpanded}
+              aria-label={isLoadingExpanded ? "Hide model files" : "Show model files"}
             >
               {isLoadingExpanded ? (
-                <ChevronUp className="h-4 w-4" />
+                <ChevronUp aria-hidden />
               ) : (
-                <ChevronDown className="h-4 w-4" />
+                <ChevronDown aria-hidden />
               )}
             </Button>
           </div>
           {isLoadingExpanded &&
             Array.from(fileProgresses.values()).map((file) => (
-              <div key={file.filename} className="flex justify-between">
-                <span>{file.filename}</span>
-                <div className="flex items-center gap-2">
+              <div key={file.filename} className="flex justify-between gap-2">
+                <span className="min-w-0 break-all">{file.filename}</span>
+                <div className="flex shrink-0 items-center gap-2">
                   {file.status === "done" ? (
-                    <Check className="h-4 w-4 text-green-500" />
+                    <Check className="h-4 w-4 text-success" aria-label="Done" />
                   ) : (
-                    <span>{`${file.progress}%`}</span>
+                    <span className="tabular-nums">{`${file.progress}%`}</span>
                   )}
                 </div>
               </div>

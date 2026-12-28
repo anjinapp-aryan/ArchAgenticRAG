@@ -18,7 +18,7 @@ interface TextSplittingState {
   fixedSeparator: Separator;
   /** Recursive and Parent-Child try these in order. */
   recursiveSeparators: Separator[];
-  textareaRef: React.RefObject<HTMLTextAreaElement> | null;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null> | null;
   hoveredChunkIndex: number | null;
   setText: (text: string) => void;
   setBlocks: (blocks: EnhancedTextBlock[]) => void;
@@ -31,7 +31,7 @@ interface TextSplittingState {
   removeRecursiveSeparator: (char: string) => void;
   resetFixedSeparator: () => void;
   resetRecursiveSeparators: () => void;
-  setTextareaRef: (textareaRef: React.RefObject<HTMLTextAreaElement> | null) => void;
+  setTextareaRef: (textareaRef: React.RefObject<HTMLTextAreaElement | null> | null) => void;
   setHoveredChunkIndex: (hoveredChunkIndex: number | null) => void;
 }
 

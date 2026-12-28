@@ -22,18 +22,18 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
               {data.candidate_method} ({data.candidates.length} candidates) → {data.final_method} ({data.reranked.length} selected)
             </CardDescription>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
-            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-700 dark:text-emerald-300">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
+            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">
               ↑ {promoted} promoted
             </span>
-            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-amber-700 dark:text-amber-300">
+            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-amber-300">
               ↓ {demoted} demoted
             </span>
             <span className="rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground">
               {dropped} filtered
             </span>
             {added > 0 && (
-              <span className="rounded-full bg-blue-500/15 px-2.5 py-0.5 text-blue-700 dark:text-blue-300">
+              <span className="rounded-full bg-blue-500/15 px-2.5 py-0.5 text-blue-300">
                 +{added} added
               </span>
             )}
@@ -42,14 +42,14 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
       </CardHeader>
       <CardContent className="space-y-3">
         {isExperimentalJina && (
-          <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-300">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>{JINA_EXPERIMENTAL_NOTICE}</span>
           </div>
         )}
-        <div className="overflow-x-auto rounded-md border">
+        <div role="region" tabIndex={0} aria-label="Reranking table" className="overflow-x-auto rounded-md border">
           <table className="w-full text-xs">
-            <thead className="bg-muted/60 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+            <thead className="bg-muted/60 text-left text-xs text-subtle">
               <tr>
                 <th className="px-3 py-2">Passage & Selection Reason</th>
                 <th className="px-2 py-2 text-center">Before</th>
@@ -71,20 +71,20 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
                     className={
                       isSelected
                         ? "bg-background hover:bg-muted/30"
-                        : "bg-muted/20 text-muted-foreground/75"
+                        : "bg-muted/20 text-muted-foreground"
                     }
                   >
                     <td className="px-3 py-2 max-w-[340px]" title={row.why_selected || undefined}>
                       <div className="font-medium text-foreground truncate">
                         {row.doc_id}
                         {row.section ? ` › ${row.section}` : ""}
-                        <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                        <span className="ml-1.5 font-mono text-xs text-muted-foreground">
                           {row.chunk_id}
                         </span>
                       </div>
-                      <div className="truncate text-[11px] text-muted-foreground">{row.text_preview}</div>
+                      <div className="truncate text-xs text-muted-foreground">{row.text_preview}</div>
                       {row.why_selected && (
-                        <div className="mt-0.5 text-[10px] text-primary/80 leading-snug">
+                        <div className="mt-0.5 text-xs text-primary/80 leading-snug">
                           {row.why_selected}
                         </div>
                       )}
@@ -100,12 +100,12 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
                     </td>
                     <td className="px-2 py-2 text-center">
                       {row.status === "promoted" && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                        <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300">
                           <ArrowUp className="h-3 w-3" />+{row.rank_delta}
                         </span>
                       )}
                       {row.status === "demoted" && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-300">
                           <ArrowDown className="h-3 w-3" />{row.rank_delta}
                         </span>
                       )}
@@ -115,12 +115,12 @@ export function RerankComparison({ data }: { data: BeforeAfterRanking }) {
                         </span>
                       )}
                       {row.status === "dropped" && (
-                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                           dropped
                         </span>
                       )}
                       {row.status === "new" && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                        <span className="inline-flex items-center gap-0.5 rounded bg-blue-500/15 px-1.5 py-0.5 text-xs font-semibold text-blue-300">
                           <Sparkles className="h-3 w-3" />new
                         </span>
                       )}

@@ -2,13 +2,6 @@
 
 import { useCallback } from "react";
 import LowVectorVisualization from "@/app/experiment/components/low-vector-visualization";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { useEmbedding2D } from "@/app/hooks/useEmbedding2D";
 import { useChunkHighlight } from "@/app/hooks/useChunkHighlight";
 import { EMBEDDING_CONSTANTS } from "@/app/hooks";
@@ -17,6 +10,7 @@ import { toast } from "sonner";
 import type { UseEmbeddingWorkerReturn } from "@/app/hooks/useEmbeddingWorker";
 import { useEmbeddingStore } from "@/app/stores/experiment/embedding-store";
 import { useTextSplittingStore } from "@/app/stores/experiment/text-splitting-store";
+import { StageShell } from "./stage-shell";
 import { EmbeddingDisplay } from "./embedding/EmbeddingDisplay";
 import { SimilarityPanel } from "./embedding/SimilarityPanel";
 
@@ -84,60 +78,54 @@ export function SemanticSearchTab({
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Semantic Search</CardTitle>
-        <CardDescription>
-          Ask a question. We turn it into a vector and find the closest chunks.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <EmbeddingDisplay
-          question={question}
-          questionEmbedding={questionEmbedding}
-          onQuestionChange={handleQuestionChange}
+    <StageShell
+      title="Semantic search"
+      description="Ask a question. We turn it into a vector and find the closest chunks."
+    >
+      <EmbeddingDisplay
+        question={question}
+        questionEmbedding={questionEmbedding}
+        onQuestionChange={handleQuestionChange}
+      />
+
+      <div
+        className={cn(
+          "grid grid-cols-1 items-start gap-6",
+          embedding2d.length > 0 && "lg:grid-cols-2"
+        )}
+      >
+        <SimilarityPanel
+          similarities={similarities}
+          blocks={blocks}
+          isLoading={isSearching}
+          highlightedIndex={highlightedIndex}
+          getChunkElementId={getChunkElementId}
         />
 
-        <div
-          className={cn(
-            "grid grid-cols-1 items-start gap-6",
-            embedding2d.length > 0 && "lg:grid-cols-2"
-          )}
-        >
-          <SimilarityPanel
-            similarities={similarities}
-            blocks={blocks}
-            isLoading={isSearching}
-            highlightedIndex={highlightedIndex}
-            getChunkElementId={getChunkElementId}
-          />
-
-          {embedding2d.length > 0 && (
-            <figure className="mx-auto w-full max-w-2xl space-y-2 lg:max-w-none">
-              <h3 className="text-sm font-medium">Question vs. Chunks</h3>
-              <LowVectorVisualization
-                data={embedding2d.slice(1)}
-                query={embedding2d[0]}
-                title="Question vs. Chunks"
-                datasetLabel="Chunks"
-                queryLabel="Question"
-                className="h-[500px]"
-                onPointClick={handlePointClick}
-                linkedIndices={linkedIndices}
-              />
-              <figcaption className="pt-1 text-sm text-muted-foreground">
-                Your question uses the same model as the chunks, so they can be
-                compared. Chunks are embedded once ahead of time; your question is
-                embedded each time you ask. Dashed lines link the question to
-                its top {EMBEDDING_CONSTANTS.CHART_LINK_TOP_N} matches; 2D
-                positions are approximate, so the closest-looking points may
-                not be the best matches. Click a point to find it in Top
-                Matches.
-              </figcaption>
-            </figure>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+        {embedding2d.length > 0 && (
+          <figure className="mx-auto w-full max-w-2xl space-y-2 lg:max-w-none">
+            <h3 className="field-label">Question vs. chunks</h3>
+            <LowVectorVisualization
+              data={embedding2d.slice(1)}
+              query={embedding2d[0]}
+              title="Question vs. chunks"
+              datasetLabel="Chunks"
+              queryLabel="Question"
+              className="h-[360px] sm:h-[500px]"
+              onPointClick={handlePointClick}
+              linkedIndices={linkedIndices}
+            />
+            <figcaption className="pt-1 text-sm text-subtle">
+              Your question uses the same model as the chunks, so they can be compared.
+              Chunks are embedded once ahead of time; your question is embedded each
+              time you ask. Dashed lines link the question to its top{" "}
+              {EMBEDDING_CONSTANTS.CHART_LINK_TOP_N} matches; 2D positions are
+              approximate, so the closest-looking points may not be the best matches.
+              Click a point to find it in Top matches.
+            </figcaption>
+          </figure>
+        )}
+      </div>
+    </StageShell>
   );
 }

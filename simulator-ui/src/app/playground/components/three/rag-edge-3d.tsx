@@ -632,7 +632,7 @@ export function RagEdge3D({
             }}
             aria-pressed={isSelected}
             aria-label={`Select connection ${edge.label}`}
-            className={`pointer-events-auto whitespace-nowrap rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
+            className={`pointer-events-auto whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
               isSelected || isDemoActive || isActivePlaybackEdge
                 ? "border-cyan-300/90 bg-slate-900/95 text-cyan-100"
                 : isHighlighted
@@ -642,7 +642,7 @@ export function RagEdge3D({
           >
             <span>{edge.label}</span>
             {showPacketLabel && (
-              <span className="ml-1 text-[8px] font-normal text-slate-400">
+              <span className="ml-1 text-[11px] font-normal text-slate-400">
                 · {edge.packetLabel}
               </span>
             )}

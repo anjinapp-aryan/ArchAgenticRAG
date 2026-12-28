@@ -241,7 +241,7 @@ export function GraphRagLaneGuides({
           center
           zIndexRange={[2, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-indigo-400/40 bg-slate-950/75 px-2.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-[0.11em] text-indigo-300/90">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-indigo-400/40 bg-slate-950/75 px-2.5 py-0.5 text-[11px] font-medium text-indigo-300/90">
             OFFLINE GRAPH CONSTRUCTION · NetworkX DiGraph + JSON Cache
           </div>
         </Html>
@@ -310,7 +310,7 @@ export function GraphRagLaneGuides({
           center
           zIndexRange={[2, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/45 bg-slate-950/80 px-2.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-[0.11em] text-purple-300/90">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/45 bg-slate-950/80 px-2.5 py-0.5 text-[11px] font-medium text-purple-300/90">
             CENTRAL KNOWLEDGE GRAPH · Entity &amp; Relationship Subgraph
           </div>
         </Html>
@@ -349,7 +349,7 @@ export function GraphRagLaneGuides({
           center
           zIndexRange={[2, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-cyan-400/40 bg-slate-950/75 px-2.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-[0.11em] text-cyan-300/90">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-cyan-400/40 bg-slate-950/75 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300/90">
             ONLINE QUERY RETRIEVAL · Lexical Match + Undirected BFS
           </div>
         </Html>
@@ -415,7 +415,7 @@ export function GraphRagLaneGuides({
           center
           zIndexRange={[2, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-emerald-400/40 bg-slate-950/75 px-2.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-[0.11em] text-emerald-300/90">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-emerald-400/40 bg-slate-950/75 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300/90">
             CONTEXT &amp; GENERATION · Top-15 Triples + Passages
           </div>
         </Html>
