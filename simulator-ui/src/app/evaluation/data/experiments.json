@@ -1,0 +1,308 @@
+{
+  "generatedAt": "2026-12-28T07:52:02+05:30",
+  "pairedItems": 26,
+  "excludedItems": [
+    "B02",
+    "C05",
+    "E05",
+    "F02",
+    "F06",
+    "G02"
+  ],
+  "experiments": [
+    {
+      "id": "01",
+      "name": "Basic RAG",
+      "role": "experiment",
+      "status": "COMPLETE",
+      "runId": "20261001T173531Z-baseline-basic-rag-63bf3b5f-6227d9",
+      "fingerprint": "63bf3b5f990cc9e5",
+      "report": "docs/PHASE-2-BASELINE-RESULTS.md",
+      "topK": 4,
+      "latencyP50S": 6.918404250001004,
+      "ranking": {
+        "recallAt4": 0.5865384615384616,
+        "recallAt8": 0.5865384615384616,
+        "mrr": 0.6730769230769231,
+        "ndcgAt4": 0.5746550227966056
+      },
+      "answer": {
+        "judged": 39,
+        "items": 42,
+        "faithfulness": {
+          "mean": 0.8470588235294118,
+          "n": 34
+        },
+        "correctness": {
+          "mean": 0.7242900861579101,
+          "n": 30
+        }
+      }
+    },
+    {
+      "id": "02",
+      "name": "Hybrid retrieval (dense + BM25, RRF)",
+      "role": "experiment",
+      "status": "IN PROGRESS",
+      "runId": "20261027T180058Z-exp02-hybrid-bm25-690aff0c-85de18",
+      "fingerprint": "690aff0c9e3997bd",
+      "report": "docs/EXPERIMENT-02-HYBRID-RETRIEVAL.md",
+      "topK": 4,
+      "latencyP50S": 9.132455650000338,
+      "ranking": {
+        "recallAt4": 0.657051282051282,
+        "recallAt8": 0.657051282051282,
+        "mrr": 0.7339743589743589,
+        "ndcgAt4": 0.6376181641374483
+      },
+      "answer": {
+        "judged": 7,
+        "items": 42,
+        "faithfulness": {
+          "mean": 1,
+          "n": 7
+        },
+        "correctness": {
+          "mean": 0.9536178107606679,
+          "n": 7
+        }
+      }
+    },
+    {
+      "id": "03",
+      "name": "Reranking (hybrid top 20, cross-encoder to top 4)",
+      "role": "experiment",
+      "status": "IN PROGRESS",
+      "runId": "20261103T012127Z-exp03-hybrid-rerank-532e86f3-595026",
+      "fingerprint": "532e86f37f018e05",
+      "report": "docs/EXPERIMENT-03-RERANKING.md",
+      "topK": 4,
+      "latencyP50S": 9.260573150000027,
+      "ranking": {
+        "recallAt4": 0.6378205128205128,
+        "recallAt8": 0.6378205128205128,
+        "mrr": 0.6698717948717949,
+        "ndcgAt4": 0.594389733445129
+      },
+      "answer": {
+        "judged": 0,
+        "items": 42,
+        "faithfulness": {
+          "mean": null,
+          "n": 0
+        },
+        "correctness": {
+          "mean": null,
+          "n": 0
+        }
+      }
+    },
+    {
+      "id": "04",
+      "name": "Query rewrite",
+      "role": "experiment",
+      "status": "NOT RUN",
+      "runId": null,
+      "fingerprint": null,
+      "report": null,
+      "topK": null,
+      "latencyP50S": null,
+      "ranking": null,
+      "answer": {
+        "judged": 0,
+        "items": 0,
+        "faithfulness": null,
+        "correctness": null
+      }
+    },
+    {
+      "id": "05",
+      "name": "Multi-query (query decomposition, Phase 3.1)",
+      "role": "experiment",
+      "status": "IN PROGRESS",
+      "runId": "20261027T015308Z-phase3-1-decomposition-d53636ae-0aa48c",
+      "fingerprint": "d53636ae426cd64f",
+      "report": "docs/EXPERIMENT-05-DECOMPOSITION-INTERIM.md",
+      "topK": 4,
+      "latencyP50S": 11.163991600000372,
+      "ranking": {
+        "recallAt4": 0.5865384615384616,
+        "recallAt8": 0.6057692307692307,
+        "mrr": 0.6730769230769231,
+        "ndcgAt4": 0.5746550227966056
+      },
+      "answer": {
+        "judged": 13,
+        "items": 42,
+        "faithfulness": {
+          "mean": 0.9880952380952381,
+          "n": 12
+        },
+        "correctness": {
+          "mean": 0.8466471898377269,
+          "n": 12
+        }
+      }
+    },
+    {
+      "id": "06",
+      "name": "CRAG",
+      "role": "experiment",
+      "status": "NOT RUN",
+      "runId": null,
+      "fingerprint": null,
+      "report": null,
+      "topK": null,
+      "latencyP50S": null,
+      "ranking": null,
+      "answer": {
+        "judged": 0,
+        "items": 0,
+        "faithfulness": null,
+        "correctness": null
+      }
+    },
+    {
+      "id": "07",
+      "name": "Adaptive RAG",
+      "role": "experiment",
+      "status": "NOT RUN",
+      "runId": null,
+      "fingerprint": null,
+      "report": null,
+      "topK": null,
+      "latencyP50S": null,
+      "ranking": null,
+      "answer": {
+        "judged": 0,
+        "items": 0,
+        "faithfulness": null,
+        "correctness": null
+      }
+    },
+    {
+      "id": "08",
+      "name": "Self-RAG",
+      "role": "experiment",
+      "status": "NOT RUN",
+      "runId": null,
+      "fingerprint": null,
+      "report": null,
+      "topK": null,
+      "latencyP50S": null,
+      "ranking": null,
+      "answer": {
+        "judged": 0,
+        "items": 0,
+        "faithfulness": null,
+        "correctness": null
+      }
+    },
+    {
+      "id": "09",
+      "name": "Agentic RAG",
+      "role": "experiment",
+      "status": "NOT RUN",
+      "runId": null,
+      "fingerprint": null,
+      "report": null,
+      "topK": null,
+      "latencyP50S": null,
+      "ranking": null,
+      "answer": {
+        "judged": 0,
+        "items": 0,
+        "faithfulness": null,
+        "correctness": null
+      }
+    },
+    {
+      "id": "10",
+      "name": "GraphRAG",
+      "role": "experiment",
+      "status": "NOT RUN",
+      "runId": null,
+      "fingerprint": null,
+      "report": null,
+      "topK": null,
+      "latencyP50S": null,
+      "ranking": null,
+      "answer": {
+        "judged": 0,
+        "items": 0,
+        "faithfulness": null,
+        "correctness": null
+      }
+    },
+    {
+      "id": "11",
+      "name": "Multi-agent RAG",
+      "role": "experiment",
+      "status": "NOT RUN",
+      "runId": null,
+      "fingerprint": null,
+      "report": null,
+      "topK": null,
+      "latencyP50S": null,
+      "ranking": null,
+      "answer": {
+        "judged": 0,
+        "items": 0,
+        "faithfulness": null,
+        "correctness": null
+      }
+    },
+    {
+      "id": "05-B1",
+      "name": "Control B1: Basic RAG, top_k 8",
+      "role": "control",
+      "status": "IN PROGRESS",
+      "runId": "20261027T014328Z-control-b1-topk8-edde1732-fc1b0f",
+      "fingerprint": "edde17323d8722cd",
+      "report": "docs/EXPERIMENT-05-DECOMPOSITION-INTERIM.md",
+      "topK": 8,
+      "latencyP50S": 16.369290699999965,
+      "ranking": {
+        "recallAt4": 0.5865384615384616,
+        "recallAt8": 0.6634615384615384,
+        "mrr": 0.6785714285714286,
+        "ndcgAt4": 0.5746550227966056
+      },
+      "answer": {
+        "judged": 1,
+        "items": 42,
+        "faithfulness": {
+          "mean": null,
+          "n": 0
+        },
+        "correctness": {
+          "mean": null,
+          "n": 0
+        }
+      }
+    },
+    {
+      "id": "05-B2",
+      "name": "Control B2: Basic RAG, MMR (fetch_k 20)",
+      "role": "control",
+      "status": "RETRIEVAL ONLY",
+      "runId": "20261027T011814Z-control-b2-mmr-dc235c8a-ba5af9",
+      "fingerprint": "dc235c8ab5693621",
+      "report": "docs/EXPERIMENT-05-DECOMPOSITION-INTERIM.md",
+      "topK": 4,
+      "latencyP50S": null,
+      "ranking": {
+        "recallAt4": 0.44551282051282054,
+        "recallAt8": 0.44551282051282054,
+        "mrr": 0.5897435897435898,
+        "ndcgAt4": 0.4704603206240338
+      },
+      "answer": {
+        "judged": 0,
+        "items": 0,
+        "faithfulness": null,
+        "correctness": null
+      }
+    }
+  ]
+}

@@ -8,6 +8,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { StageShell, Field } from "./stage-shell";
+import { InlineError } from "./inline-error";
+import { describeProviderError } from "@/app/experiment/utils/provider-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,14 +27,7 @@ import { useTextSplittingStore } from "@/app/stores/experiment/text-splitting-st
 import { useEmbeddingStore } from "@/app/stores/experiment/embedding-store";
 import type { Vector } from "@/app/experiment/types/chart";
 import { toast } from "sonner";
-import {
-  CheckCircle2,
-  Database,
-  Play,
-  RotateCw,
-  SkipForward,
-  Sparkles,
-} from "lucide-react";
+import { CheckCircle2, Play, RotateCw, SkipForward } from "lucide-react";
 
 interface PipelineInfo {
   id: "naive" | "hybrid" | "adaptive" | "self_rag";
@@ -161,7 +157,7 @@ export function PipelineSimulatorTab() {
 
   const handleRun = async () => {
     if (!query.trim()) {
-      toast.error("Please enter a query first.");
+      setErrorMessage("Enter a query first.");
       return;
     }
     setIsRunning(true);
@@ -181,9 +177,13 @@ export function PipelineSimulatorTab() {
           provider: provider.trim() || null,
         }),
       });
-      const payload = await response.json();
+      // A gateway error can come back as HTML, so a failed parse is not itself the error.
+      const payload = await response.json().catch(() => null);
       if (!response.ok) {
-        const detail = payload?.detail || `HTTP ${response.status}`;
+        const detail =
+          typeof payload?.detail === "string" && payload.detail
+            ? payload.detail
+            : `HTTP ${response.status}`;
         throw new Error(detail);
       }
       setResult(payload as SimulateResponse);
@@ -193,7 +193,9 @@ export function PipelineSimulatorTab() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setErrorMessage(msg);
-      toast.error("Simulation failed", { description: msg });
+      toast.error("Simulation failed", {
+        description: describeProviderError(msg, "").title || msg,
+      });
     } finally {
       setIsRunning(false);
     }
@@ -233,258 +235,228 @@ export function PipelineSimulatorTab() {
       .map((pt) => pt.index);
   }, [result]);
 
+  const described = errorMessage
+    ? describeProviderError(errorMessage, "Simulation failed")
+    : null;
+
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <Sparkles className="h-5 w-5 text-primary" />
-                <span>FlashRAG End-to-End Pipeline Simulator</span>
-              </CardTitle>
-              <CardDescription>
-                Run Naive, BM25+Dense Hybrid, Adaptive-RAG, or Self-RAG against custom text, the PEP corpus, or local Qdrant.
-              </CardDescription>
-            </div>
-            <Button onClick={handleRun} disabled={isRunning} className="min-w-[160px]">
-              {isRunning ? (
-                <span className="flex items-center gap-2">
-                  <RotateCw className="h-4 w-4 animate-spin" />
-                  Running...
-                </span>
-              ) : (
-                <span className="flex items-center gap-2">
-                  <Play className="h-4 w-4" />
-                  Run Simulation
-                </span>
-              )}
-            </Button>
-          </div>
-        </CardHeader>
+    <div className="space-y-6">
+      <StageShell
+        title="Pipeline simulator"
+        description="Run a full retrieval pipeline end to end on custom text, the local PEP corpus or local Qdrant. It does not need the other stages."
+        actions={
+          <Button onClick={handleRun} disabled={isRunning} className="min-w-[160px]">
+            {isRunning ? (
+              <>
+                <RotateCw className="animate-spin" aria-hidden />
+                Running…
+              </>
+            ) : (
+              <>
+                <Play aria-hidden />
+                Run simulation
+              </>
+            )}
+          </Button>
+        }
+      >
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5">
+          <Field
+            id="sim-strategy"
+            label="RAG strategy"
+            hint={selectedPipeline?.description}
+            className="lg:col-span-2"
+          >
+            <Select
+              value={strategy}
+              onValueChange={(v) => setStrategy(v as PipelineInfo["id"])}
+            >
+              <SelectTrigger id="sim-strategy" aria-describedby="sim-strategy-hint">
+                <SelectValue placeholder="Select strategy" />
+              </SelectTrigger>
+              <SelectContent>
+                {pipelines.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
 
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5">
-            <div className="space-y-1.5 lg:col-span-2">
-              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                RAG Strategy
+          <Field id="sim-chunk-size" label="Chunk size">
+            <Input
+              id="sim-chunk-size"
+              type="number"
+              min={64}
+              max={4096}
+              step={50}
+              value={chunkSize}
+              onChange={(e) => setChunkSize(Number(e.target.value) || 500)}
+            />
+          </Field>
+
+          <Field id="sim-top-k" label="Top-K">
+            <Input
+              id="sim-top-k"
+              type="number"
+              min={1}
+              max={20}
+              value={topK}
+              onChange={(e) => setTopK(Number(e.target.value) || 3)}
+            />
+          </Field>
+
+          <Field id="sim-corpus" label="Corpus source">
+            <Select
+              value={corpusMode}
+              onValueChange={(v) =>
+                setCorpusMode(v as "custom" | "qdrant" | "default")
+              }
+            >
+              <SelectTrigger id="sim-corpus">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="custom">Custom document text</SelectItem>
+                <SelectItem value="default">Local PEP corpus</SelectItem>
+                <SelectItem value="qdrant">Local Qdrant collection</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Field id="sim-query" label="Query" className="md:col-span-2">
+            <Input
+              id="sim-query"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Ask a question to simulate retrieval and generation…"
+            />
+          </Field>
+          <Field id="sim-provider" label="Provider override (optional)">
+            <Input
+              id="sim-provider"
+              value={provider}
+              onChange={(e) => setProvider(e.target.value)}
+              placeholder="auto (.env) or ollama / gemini / groq"
+            />
+          </Field>
+        </div>
+
+        {corpusMode === "custom" && (
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="sim-document" className="field-label">
+                Source document text
               </label>
-              <Select
-                value={strategy}
-                onValueChange={(v) => setStrategy(v as PipelineInfo["id"])}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setCustomText(text)}
               >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select strategy" />
-                </SelectTrigger>
-                <SelectContent>
-                  {pipelines.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {selectedPipeline && (
-                <p className="text-xs text-muted-foreground">
-                  {selectedPipeline.description}
-                </p>
-              )}
+                Use text from Text splitting
+              </Button>
             </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Chunk Size
-              </label>
-              <Input
-                type="number"
-                min={64}
-                max={4096}
-                step={50}
-                value={chunkSize}
-                onChange={(e) => setChunkSize(Number(e.target.value) || 500)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Top-K
-              </label>
-              <Input
-                type="number"
-                min={1}
-                max={20}
-                value={topK}
-                onChange={(e) => setTopK(Number(e.target.value) || 3)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Corpus Source
-              </label>
-              <Select
-                value={corpusMode}
-                onValueChange={(v) =>
-                  setCorpusMode(v as "custom" | "qdrant" | "default")
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="custom">Custom Document Text</SelectItem>
-                  <SelectItem value="default">Local PEP Corpus</SelectItem>
-                  <SelectItem value="qdrant">Local Qdrant Collection</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <Textarea
+              id="sim-document"
+              rows={4}
+              value={customText}
+              onChange={(e) => setCustomText(e.target.value)}
+              placeholder="Paste document text to chunk, embed, retrieve and generate…"
+            />
           </div>
+        )}
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <div className="space-y-1.5 md:col-span-2">
-              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Query
-              </label>
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ask a question to simulate retrieval and generation..."
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Provider Override (optional)
-              </label>
-              <Input
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-                placeholder="auto (.env) or ollama / gemini / groq"
-              />
-            </div>
-          </div>
-
-          {corpusMode === "custom" && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Source Document Text
-                </label>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setCustomText(text)}
-                >
-                  Sync from Text Splitting tab
-                </Button>
-              </div>
-              <Textarea
-                rows={4}
-                value={customText}
-                onChange={(e) => setCustomText(e.target.value)}
-                placeholder="Paste document text to chunk, embed, retrieve, and generate..."
-              />
-            </div>
-          )}
-
-          {errorMessage && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              {errorMessage}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        {described && <InlineError error={described} />}
+      </StageShell>
 
       {result && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card>
-            <CardHeader>
-              <CardTitle className="text-base">
-                Retrieved Chunks ({result.retrieved_chunks.length} of{" "}
+            <CardHeader className="p-4 sm:p-6">
+              <CardTitle className="text-lg">
+                Retrieved chunks ({result.retrieved_chunks.length} of{" "}
                 {result.chunks.length})
               </CardTitle>
-              <CardDescription>
+              <CardDescription className="text-subtle">
                 Ranked by {result.strategy} · {result.provider_used}/
                 {result.model_used} · {result.latency_ms} ms
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-5 p-4 pt-0 sm:p-6 sm:pt-0">
               <div className="space-y-2">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Execution Trace
-                </p>
-                <div className="space-y-1.5">
+                <h4 className="field-label">Execution trace</h4>
+                <ol className="divide-y rounded-md border">
                   {result.trace.map((step, i) => (
-                    <div
+                    <li
                       key={`${step.step}-${i}`}
-                      className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs"
+                      className="flex items-start gap-2 px-3 py-2 text-sm"
                     >
                       {step.status === "skipped" ? (
-                        <SkipForward className="mt-0.5 h-3.5 w-3.5 text-amber-500 shrink-0" />
+                        <SkipForward className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-label="Skipped" />
                       ) : step.status === "retried" ? (
-                        <RotateCw className="mt-0.5 h-3.5 w-3.5 text-blue-500 shrink-0" />
+                        <RotateCw className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-label="Retried" />
                       ) : (
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label="Completed" />
                       )}
-                      <div>
-                        <span className="font-semibold uppercase">
-                          {step.step}:
-                        </span>{" "}
-                        <span className="text-muted-foreground">
-                          {step.detail}
-                        </span>
-                      </div>
-                    </div>
+                      <p className="min-w-0">
+                        <span className="font-medium">{formatStep(step.step)}:</span>{" "}
+                        <span className="text-subtle">{step.detail}</span>
+                      </p>
+                    </li>
                   ))}
-                </div>
+                </ol>
               </div>
 
-              <ScrollArea className="h-[340px] pr-3">
-                <div className="space-y-2.5">
-                  {result.retrieved_chunks.map((chunk) => (
-                    <div
-                      key={chunk.id}
-                      className="rounded-lg border bg-muted/30 p-3 space-y-1.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold flex items-center gap-1">
-                          <Database className="h-3.5 w-3.5 text-primary" />
-                          Chunk {chunk.index + 1} ({chunk.source})
-                        </span>
-                        <div className="flex items-center gap-2 text-muted-foreground">
-                          <span>Score: {chunk.score.toFixed(4)}</span>
-                          {chunk.dense_score !== null && (
-                            <span>Dense: {chunk.dense_score.toFixed(3)}</span>
-                          )}
-                          {chunk.bm25_score !== null && (
-                            <span>BM25: {chunk.bm25_score.toFixed(2)}</span>
-                          )}
+              <div className="h-[340px] rounded-md border bg-background">
+                <ScrollArea label="Retrieved chunks" className="h-full">
+                  <ol className="divide-y">
+                    {result.retrieved_chunks.map((chunk) => (
+                      <li key={chunk.id} className="space-y-1.5 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+                          <span className="font-medium text-foreground">
+                            Chunk {chunk.index + 1} ({chunk.source})
+                          </span>
+                          <span className="flex flex-wrap items-center gap-x-3 text-subtle">
+                            <span>Score {chunk.score.toFixed(4)}</span>
+                            {chunk.dense_score !== null && (
+                              <span>Dense {chunk.dense_score.toFixed(3)}</span>
+                            )}
+                            {chunk.bm25_score !== null && (
+                              <span>BM25 {chunk.bm25_score.toFixed(2)}</span>
+                            )}
+                          </span>
                         </div>
-                      </div>
-                      <p className="text-sm leading-relaxed">{chunk.text}</p>
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
+                        <p className="text-sm leading-relaxed">{chunk.text}</p>
+                      </li>
+                    ))}
+                  </ol>
+                </ScrollArea>
+              </div>
             </CardContent>
           </Card>
 
           <div className="space-y-4">
             <Card>
-              <CardHeader>
-                <CardTitle className="text-base">
-                  Generated Answer & Assembled Prompt
-                </CardTitle>
+              <CardHeader className="p-4 sm:p-6">
+                <CardTitle className="text-lg">Answer and prompt</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="rounded-lg border bg-primary/5 p-3 text-sm leading-relaxed whitespace-pre-wrap">
+              <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
+                <div className="whitespace-pre-wrap break-words rounded-md border bg-background p-3 text-sm leading-relaxed">
                   {result.answer}
                 </div>
-                <details className="rounded-lg border p-3 text-xs">
+                <details className="rounded-md border p-3 text-sm">
                   <summary className="cursor-pointer font-medium">
-                    Inspect exact prompt sent to {result.model_used}
+                    Inspect the exact prompt sent to {result.model_used}
                   </summary>
-                  <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-muted-foreground">
+                  <pre
+                    tabIndex={0}
+                    aria-label="Prompt sent to the model"
+                    className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs text-subtle"
+                  >
                     {result.prompt}
                   </pre>
                 </details>
@@ -493,20 +465,18 @@ export function PipelineSimulatorTab() {
 
             {umapVectors.length > 0 && (
               <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">
-                    UMAP Vector Space (FastEmbed)
-                  </CardTitle>
-                  <CardDescription>
+                <CardHeader className="p-4 sm:p-6">
+                  <CardTitle className="text-lg">Vector space (UMAP)</CardTitle>
+                  <CardDescription className="text-subtle">
                     Dashed lines connect the query to the retrieved Top-{topK}{" "}
                     chunks.
                   </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0">
                   <LowVectorVisualization
                     data={umapVectors}
                     query={umapQuery}
-                    title="UMAP Projection"
+                    title="UMAP projection"
                     datasetLabel="Chunks"
                     queryLabel="Query"
                     className="h-[300px]"
@@ -520,4 +490,10 @@ export function PipelineSimulatorTab() {
       )}
     </div>
   );
+}
+
+/** Backend step ids are snake_case; show them as a sentence. */
+function formatStep(step: string): string {
+  const spaced = step.replace(/_/g, " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }

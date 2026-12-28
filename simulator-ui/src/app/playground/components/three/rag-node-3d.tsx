@@ -1653,12 +1653,12 @@ export function RagNode3D({
     if (executionSource === "demo" && isDemoActive) {
       modularBadges.push({
         text: "DEMO",
-        className: "rounded bg-purple-400 px-1 py-px text-[8px] font-bold text-slate-950",
+        className: "rounded bg-purple-400 px-1 py-px text-[11px] font-bold text-slate-950",
       });
     } else if (executionSource === "real" && isRunning && !isModularDisabled) {
       modularBadges.push({
         text: "RUN",
-        className: "rounded bg-cyan-400 px-1 py-px text-[8px] font-bold text-slate-950",
+        className: "rounded bg-cyan-400 px-1 py-px text-[11px] font-bold text-slate-950",
       });
     } else if (
       executionSource === "real" &&
@@ -1670,14 +1670,14 @@ export function RagNode3D({
     ) {
       modularBadges.push({
         text: STATUS_LABELS[node.status],
-        className: "rounded px-1 py-px text-[8px] font-bold text-slate-950",
+        className: "rounded px-1 py-px text-[11px] font-bold text-slate-950",
         style: { backgroundColor: statusColor ?? "#10b981" },
       });
     } else if (isModularDisabled) {
       modularBadges.push({
         text: "OFF",
         className:
-          "rounded border border-slate-500/60 bg-slate-800/90 px-1 py-px text-[8px] font-bold tracking-wide text-slate-300",
+          "rounded border border-slate-500/60 bg-slate-800/90 px-1 py-px text-[11px] font-bold tracking-wide text-slate-300",
       });
     }
 
@@ -1686,25 +1686,25 @@ export function RagNode3D({
         modularBadges.push({
           text: "ACTIVE",
           className:
-            "rounded border border-sky-400/70 bg-sky-500/25 px-1 py-px text-[8px] font-bold tracking-wide text-sky-200",
+            "rounded border border-sky-400/70 bg-sky-500/25 px-1 py-px text-[11px] font-bold tracking-wide text-sky-200",
         });
       } else if (isModularExperimental) {
         modularBadges.push({
           text: "EXP",
           className:
-            "rounded border border-pink-400/65 bg-pink-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-pink-200",
+            "rounded border border-pink-400/65 bg-pink-500/20 px-1 py-px text-[11px] font-bold tracking-wide text-pink-200",
         });
       } else if (isModularOptional && !isModularDisabled) {
         modularBadges.push({
           text: "OPT",
           className:
-            "rounded border border-violet-400/60 bg-violet-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-violet-200",
+            "rounded border border-violet-400/60 bg-violet-500/20 px-1 py-px text-[11px] font-bold tracking-wide text-violet-200",
         });
       } else if (isModularConfigurable && !isModularDisabled) {
         modularBadges.push({
           text: "CFG",
           className:
-            "rounded border border-cyan-400/55 bg-cyan-500/15 px-1 py-px text-[8px] font-bold tracking-wide text-cyan-200",
+            "rounded border border-cyan-400/55 bg-cyan-500/15 px-1 py-px text-[11px] font-bold tracking-wide text-cyan-200",
         });
       }
     }
@@ -1871,7 +1871,7 @@ export function RagNode3D({
         >
           <div
             className={`flex items-center justify-center gap-1 font-semibold leading-tight ${
-              isCompactLabel ? "text-[9px]" : "text-[10px]"
+              isCompactLabel ? "text-[11px]" : "text-[11px]"
             }`}
           >
             <span
@@ -1892,18 +1892,18 @@ export function RagNode3D({
             ) : (
               <>
                 {isSharedBiEncoder && (
-                  <span className="rounded border border-purple-400/60 bg-purple-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-purple-200">
+                  <span className="rounded border border-purple-400/60 bg-purple-500/20 px-1 py-px text-[11px] font-bold tracking-wide text-purple-200">
                     SHARED
                   </span>
                 )}
                 {isPassthrough && (
-                  <span className="rounded border border-slate-500/60 bg-slate-800/90 px-1 py-px text-[8px] font-bold tracking-wide text-slate-300">
+                  <span className="rounded border border-slate-500/60 bg-slate-800/90 px-1 py-px text-[11px] font-bold tracking-wide text-slate-300">
                     PASS-THRU
                   </span>
                 )}
                 {isReranker && (
                   <span
-                    className={`rounded border px-1 py-px text-[8px] font-bold tracking-wide ${
+                    className={`rounded border px-1 py-px text-[11px] font-bold tracking-wide ${
                       isRerankerEnabled
                         ? "border-pink-400/60 bg-pink-500/20 text-pink-200"
                         : "border-slate-500/60 bg-slate-800/90 text-slate-300"
@@ -1913,22 +1913,22 @@ export function RagNode3D({
                   </span>
                 )}
                 {isGraphStage && isGraphDisabled && (
-                  <span className="rounded border border-slate-500/60 bg-slate-800/90 px-1 py-px text-[8px] font-bold tracking-wide text-slate-300">
+                  <span className="rounded border border-slate-500/60 bg-slate-800/90 px-1 py-px text-[11px] font-bold tracking-wide text-slate-300">
                     OFF
                   </span>
                 )}
                 {isGraphStage && isGraphOptional && !isGraphDisabled && (
-                  <span className="rounded border border-violet-400/60 bg-violet-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-violet-200">
+                  <span className="rounded border border-violet-400/60 bg-violet-500/20 px-1 py-px text-[11px] font-bold tracking-wide text-violet-200">
                     OPT
                   </span>
                 )}
                 {isAgenticStage && isAgenticGuard && (
-                  <span className="rounded border border-rose-400/65 bg-rose-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-rose-200">
+                  <span className="rounded border border-rose-400/65 bg-rose-500/20 px-1 py-px text-[11px] font-bold tracking-wide text-rose-200">
                     GUARD
                   </span>
                 )}
                 {isAgenticStage && !isAgenticGuard && isAgenticRouter && (
-                  <span className="rounded border border-amber-400/65 bg-amber-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-amber-200">
+                  <span className="rounded border border-amber-400/65 bg-amber-500/20 px-1 py-px text-[11px] font-bold tracking-wide text-amber-200">
                     ROUTER
                   </span>
                 )}
@@ -1936,19 +1936,19 @@ export function RagNode3D({
                   !isAgenticGuard &&
                   !isAgenticRouter &&
                   isAgenticOptional && (
-                    <span className="rounded border border-violet-400/60 bg-violet-500/20 px-1 py-px text-[8px] font-bold tracking-wide text-violet-200">
+                    <span className="rounded border border-violet-400/60 bg-violet-500/20 px-1 py-px text-[11px] font-bold tracking-wide text-violet-200">
                       OPTIONAL
                     </span>
                   )}
                 {executionSource === "demo" && isDemoActive ? (
-                  <span className="rounded bg-purple-400 px-1 py-px text-[8.5px] font-bold text-slate-950">
+                  <span className="rounded bg-purple-400 px-1 py-px text-[11px] font-bold text-slate-950">
                     DEMO
                   </span>
                 ) : !isPassthrough &&
                   !isDisabledOptional &&
                   executionSource === "real" &&
                   isRunning ? (
-                  <span className="rounded bg-cyan-400 px-1 py-px text-[8.5px] font-bold text-slate-950">
+                  <span className="rounded bg-cyan-400 px-1 py-px text-[11px] font-bold text-slate-950">
                     RUN
                   </span>
                 ) : (
@@ -1958,7 +1958,7 @@ export function RagNode3D({
                   node.status &&
                   STATUS_LABELS[node.status] && (
                     <span
-                      className="rounded px-1 py-px text-[8.5px] font-bold text-slate-950"
+                      className="rounded px-1 py-px text-[11px] font-bold text-slate-950"
                       style={{ backgroundColor: statusColor ?? "#10b981" }}
                     >
                       {STATUS_LABELS[node.status]}
@@ -1968,8 +1968,9 @@ export function RagNode3D({
               </>
             )}
           </div>
-          {node.sublabel && (
-            <div className="mt-0.5 text-[8.5px] font-normal text-slate-400 leading-tight">
+          {/* Details only for the node in focus; on every node they cover each other. */}
+          {node.sublabel && (isSelected || isHovered || isActiveStep) && (
+            <div className="mt-0.5 text-[11px] font-normal text-slate-400 leading-tight">
               {node.sublabel}
             </div>
           )}

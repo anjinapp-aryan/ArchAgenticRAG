@@ -1,29 +1,17 @@
-# Agent Instructions for RAG-Play
+# Agent instructions for the ArchAgenticRAG web app
 
-## Build Commands
+## Commands
 
-```bash
-# Install dependencies
-pnpm install
-
-# Development server
-pnpm dev
-
-# Production build
-pnpm build
-
-# Start production server
-pnpm start
-```
-
-## Lint Commands
+CI uses npm and `package-lock.json`.
 
 ```bash
-# Run ESLint (runs automatically on pre-commit via husky)
-pnpm lint
-
-# Lint specific file
-npx next lint --file src/app/page.tsx
+npm ci
+npm run dev
+npm run lint
+npx tsc --noEmit
+npm test            # node:test, tests/*.test.mjs
+npm run build
+npm run test:e2e    # Playwright on the production build, mocked API
 ```
 
 ## Project Structure
@@ -33,12 +21,17 @@ src/
 ├── app/                    # Next.js App Router
 │   ├── api/               # API routes
 │   ├── components/        # Shared app components
-│   ├── experiment/        # RAG experiment pages
+│   ├── playground/        # Five RAG Playground, 2D/3D visualization
+│   ├── multi-agent/       # Multi-Agent Lab
+│   ├── evaluation/        # Recorded experiment results
+│   ├── learn/, credits/
+│   ├── experiment/        # Pipeline Lab
 │   │   ├── components/    # Experiment-specific components
 │   │   ├── types/         # TypeScript types
 │   │   └── workers/       # Web Workers
 │   ├── stores/            # Zustand stores (experiment/)
-│   └── globals.css        # Tailwind + theme CSS
+│   ├── site.ts            # Name, links, navigation
+│   └── globals.css        # Design tokens
 ├── components/            # shadcn/ui components
 │   └── ui/               # Base UI components
 └── lib/                  # Utility functions
@@ -135,42 +128,32 @@ Husky runs `npm run lint` automatically before each commit.
 
 ## Environment Variables
 
-LLM providers (resolved in `src/lib/llm.ts`, order set by `LLM_PROVIDERS` in `src/app/config.ts`):
-- `GROQ_API_KEY` / `GROQ_MODEL` - Groq credentials, tried first; model defaults to `openai/gpt-oss-20b`
-- `MISTRAL_API_KEY` / `MISTRAL_MODEL` - Mistral credentials, used when Groq fails; model defaults to `ministral-14b-latest`
-
-Set at least one key. With both set, `ai-fallback` (v0, for AI SDK 4) moves a request to Mistral when Groq returns 429 or a server error, and tries Groq again after a minute. Providers without a key are skipped.
-
-Optional:
-- `GOOGLE_SITE_VERIFICATION_ID` - For SEO verification
+Server only: `SIMULATOR_API_URL`, `PLAYGROUND_API_TOKEN`, `BFF_RATE_LIMIT_RPM`. LLM keys live in the Python backend, never here.
 
 ## Tech Stack
 
-- **Framework**: Next.js 14+ (App Router)
+- **Framework**: Next.js 15 (App Router), React 19
 - **Language**: TypeScript 5+
 - **Styling**: TailwindCSS 3.4+
 - **UI Components**: shadcn/ui (New York style)
 - **State**: Zustand
 - **Icons**: Lucide React
-- **Package Manager**: pnpm
+- **Package Manager**: npm
 - **Linting**: ESLint (Next.js config)
 
 ## Key Dependencies
 
 - `@huggingface/transformers` - ML embeddings
-- `langchain` - Text processing
+- `@langchain/textsplitters` - Text splitting
 - `umap-js` - Dimensionality reduction
-- `ai` / `@ai-sdk/groq` / `@ai-sdk/mistral` - LLM integration
-- `ai-fallback` - Switches providers on rate limits (keep on v0 while on AI SDK 4)
 - `zustand` - State management
 - `tailwindcss-animate` - Animations
 - `sonner` - Toast notifications
 
 ## Notes for Agents
 
-- This is a RAG (Retrieval-Augmented Generation) visualization tool
-- Uses Web Workers for heavy computation (embedding generation)
-- Mobile devices are redirected from `/experiment` routes via middleware
-- No test framework currently configured
-- Prefers functional programming patterns
-- Uses CSS variables for theming (light/dark mode)
+- One dark theme. Use the tokens in `globals.css` and `tailwind.config.ts`, not hex values or `dark:` variants. See `docs/ui-ux/M2_DESIGN_SYSTEM.md`.
+- The layout owns the header, `<main>` and the footer. A page renders one `h1` and its content.
+- Embeddings run in a web worker in the browser.
+- Never show invented data, agent activity or provider status. Demo playback is labeled as simulated.
+- Keep `LICENSE` (RAG-Play, MIT) and `/credits`.

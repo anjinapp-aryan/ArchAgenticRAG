@@ -20,6 +20,13 @@ export interface StrategyMeta {
   uses_existing_modules: string[];
 }
 
+export type ProviderStatusKind =
+  | "ready"
+  | "missing_credentials"
+  | "disabled"
+  | "cooling_down"
+  | "local_only";
+
 export interface ProviderInfo {
   id: string;
   configured: boolean;
@@ -27,6 +34,11 @@ export interface ProviderInfo {
   default_model: string | null;
   supported_models: string[];
   verified_in_repo: boolean;
+  /** Added with provider failover; absent on older backends. */
+  enabled?: boolean;
+  status?: ProviderStatusKind;
+  free_tier?: boolean;
+  last_error_kind?: string | null;
 }
 
 export interface DemoQuestion {
@@ -81,6 +93,11 @@ export interface PlaygroundMetaResponse {
   default_qdrant_collection: string;
   cached_graphs: CachedGraphSummary[];
   pricing_models_loaded: number;
+  failover?: {
+    enabled: boolean;
+    order: string[];
+    active_chain: Array<{ provider: string; model: string }>;
+  };
 }
 
 export interface ChunkResult {

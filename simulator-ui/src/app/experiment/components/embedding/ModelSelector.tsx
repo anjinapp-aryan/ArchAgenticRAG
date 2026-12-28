@@ -10,6 +10,7 @@ import {
   EmbeddingModel,
 } from "@/app/experiment/types/embedding";
 import { EMBEDDING_CONSTANTS } from "@/app/hooks";
+import { Field } from "@/app/experiment/components/stage-shell";
 
 interface ModelSelectorProps {
   model: EmbeddingModel;
@@ -18,23 +19,26 @@ interface ModelSelectorProps {
 
 export function ModelSelector({ model, onModelChange }: ModelSelectorProps) {
   return (
-    <div className="flex items-center space-x-4">
-      <span className="shrink-0 text-sm font-medium">Embedding Model</span>
-      <Select value={model} onValueChange={(value) => onModelChange(value as EmbeddingModel)}>
-        <SelectTrigger
-          className="w-full min-w-0"
-          style={{ maxWidth: EMBEDDING_CONSTANTS.SELECTOR_WIDTH }}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {EMBEDDING_MODELS.map((item) => (
-            <SelectItem key={item} value={item}>
-              {item}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
+    <Field
+      id="embedding-model"
+      label="Embedding model"
+      hint="Runs in your browser. Its files download when you open this stage."
+      className="w-full"
+    >
+      <div style={{ maxWidth: EMBEDDING_CONSTANTS.SELECTOR_WIDTH }}>
+        <Select value={model} onValueChange={(value) => onModelChange(value as EmbeddingModel)}>
+          <SelectTrigger id="embedding-model" aria-describedby="embedding-model-hint">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {EMBEDDING_MODELS.map((item) => (
+              <SelectItem key={item} value={item}>
+                {item}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    </Field>
   );
 }

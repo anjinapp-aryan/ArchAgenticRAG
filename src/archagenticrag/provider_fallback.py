@@ -24,7 +24,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import math
+import random
+import threading
 import time
 from collections import defaultdict
 from contextvars import ContextVar
@@ -34,6 +37,8 @@ from enum import StrEnum
 from typing import Any, Callable, Iterator
 
 import httpx
+
+logger = logging.getLogger("archagenticrag.provider_fallback")
 
 PLACEHOLDER_BASE_URL = "http://provider-fallback.invalid/v1"  # never contacted; the transport reroutes
 EXHAUSTED = "PROVIDER_EXHAUSTED"
@@ -138,9 +143,122 @@ class Route:
 
 @dataclass(frozen=True)
 class RetryPolicy:
+    """Retry and failover limits. The first three fields are the original (eval) behaviour; every
+    later field defaults to "off" so existing runs behave exactly as before."""
+
     max_retries_per_provider: int = 1
-    retry_backoff_s: float = 2.0  # fixed wait between retries on the same provider (no exponential growth)
+    retry_backoff_s: float = 2.0  # wait between retries on the same provider
     max_retry_after_s: float = 10.0  # a longer Retry-After moves on to the next provider instead of waiting
+    # --- opt-in hardening (used by the playground; see docs/ui-ux/PROVIDER_FAILOVER.md) ---
+    backoff_multiplier: float = 1.0  # >1 gives exponential backoff: backoff * multiplier**retry
+    max_backoff_s: float = 30.0
+    jitter: float = 0.0  # 0..1: computed backoff is scaled by a random factor in [1-jitter, 1]
+    deadline_s: float | None = None  # overall wall-clock budget for one request across all routes
+    attempt_timeout_s: float | None = None  # per-attempt cap (also bounded by the remaining deadline)
+    max_total_attempts: int | None = None  # hard ceiling on upstream calls for one request
+    switch_on_rate_limit: bool = False  # 429 with another route available: move on instead of waiting
+    switch_on_timeout: bool = False  # a timeout with another route available: a retry would eat the budget
+    failover_on_misconfig: bool = False  # 401/403/404: record, cool down and try the next route
+    stream_passthrough: bool = False  # stream=true: commit at the first body bytes, never fail over after
+    rich_records: bool = False  # add provider/model/status/error_kind/latency_ms/attempt to records (UI)
+    sanitize_errors: bool = False  # replace provider error bodies/messages with a category only
+    cooldown_default_s: float = 60.0  # 429 without Retry-After
+    cooldown_daily_s: float = 900.0  # daily quota exhausted
+    cooldown_misconfig_s: float = 300.0
+    cooldown_max_s: float = 900.0
+    cooldown_failure_s: float = 0.0  # provider timed out or stayed unavailable; 0 = no cooldown
+
+
+class ProviderCancelled(Exception):
+    """The caller cancelled the request; raised instead of starting another attempt."""
+
+
+class CooldownRegistry:
+    """Process-local, thread-safe record of providers that recently returned 429/quota (or were
+    misconfigured), plus the last failure category per provider. Holds no secrets: provider ids,
+    category names and monotonic deadlines only."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._until: dict[str, float] = {}
+        self._last_kind: dict[str, str] = {}
+
+    def mark(self, provider: str, seconds: float, kind: str) -> None:
+        with self._lock:
+            self._last_kind[provider] = kind
+            if seconds > 0:
+                self._until[provider] = max(self._until.get(provider, 0.0), self._clock() + seconds)
+
+    def record_error(self, provider: str, kind: str) -> None:
+        with self._lock:
+            self._last_kind[provider] = kind
+
+    def record_success(self, provider: str) -> None:
+        with self._lock:
+            self._last_kind.pop(provider, None)
+            self._until.pop(provider, None)
+
+    def remaining(self, provider: str) -> float:
+        with self._lock:
+            until = self._until.get(provider)
+            if until is None:
+                return 0.0
+            left = until - self._clock()
+            if left <= 0:
+                del self._until[provider]
+                return 0.0
+            return left
+
+    def last_error_kind(self, provider: str) -> str | None:
+        with self._lock:
+            return self._last_kind.get(provider)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._until.clear()
+            self._last_kind.clear()
+
+
+COOLDOWNS = CooldownRegistry()
+
+_cancel: ContextVar[threading.Event | None] = ContextVar("provider_cancel", default=None)
+
+
+@contextlib.contextmanager
+def cancel_scope(event: threading.Event | None) -> Iterator[None]:
+    """Make transports created anywhere inside the block stop starting attempts once ``event`` is set."""
+    token = _cancel.set(event)
+    try:
+        yield
+    finally:
+        _cancel.reset(token)
+
+
+class _PassthroughStream(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """Response body that has already yielded its first bytes (so the route is committed)."""
+
+    def __init__(self, first: bytes, rest: Any, response: httpx.Response) -> None:
+        self._first = first
+        self._rest = rest
+        self._response = response
+
+    def __iter__(self):
+        try:
+            if self._first:
+                yield self._first
+            yield from self._rest
+        finally:
+            self._response.close()
+
+    async def __aiter__(self):
+        try:
+            if self._first:
+                yield self._first
+            async for chunk in self._rest:
+                yield chunk
+        finally:
+            await self._response.aclose()
 
 
 _calls: ContextVar[list[dict[str, Any]] | None] = ContextVar("provider_calls", default=None)
@@ -174,6 +292,9 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         inner: Any = None,
         sleep: Callable[[float], Any] | None = None,
         async_sleep: Callable[[float], Any] | None = None,
+        clock: Callable[[], float] | None = None,
+        rng: random.Random | None = None,
+        cooldown: CooldownRegistry | None = None,
     ) -> None:
         if not routes:
             raise ValueError("FallbackTransport needs at least one route")
@@ -184,6 +305,9 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         self._async_inner = inner if inner is not None else httpx.AsyncHTTPTransport()
         self._sleep = sleep or time.sleep
         self._async_sleep = async_sleep or asyncio.sleep
+        self._clock = clock or time.monotonic
+        self._rng = rng or random.Random()
+        self.cooldown = cooldown
         self._secrets = [r.api_key for r in routes if r.api_key and len(r.api_key) >= 6]
 
     # request plumbing
@@ -199,7 +323,7 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         path = request.url.path
         return path[len(base) :] if path.startswith(base) else path
 
-    def _build(self, request: httpx.Request, body: bytes, route: Route) -> httpx.Request:
+    def _build(self, request: httpx.Request, body: bytes, route: Route, timeout_s: float | None = None) -> httpx.Request:
         suffix = self._suffix(request)
         content = body
         if suffix.endswith("/chat/completions") and body:
@@ -209,10 +333,20 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         headers = {k: v for k, v in request.headers.items() if k.lower() not in ("host", "authorization", "content-length")}
         headers["Authorization"] = f"Bearer {route.api_key}"
         url = httpx.URL(route.base_url.rstrip("/") + suffix, params=request.url.params)
-        return httpx.Request(request.method, url, headers=headers, content=content, extensions=request.extensions)
+        extensions = dict(request.extensions)
+        if timeout_s is not None:
+            current = dict(extensions.get("timeout") or {})
+            for key in ("connect", "read", "write", "pool"):
+                have = current.get(key)
+                current[key] = timeout_s if have is None else min(have, timeout_s)
+            extensions["timeout"] = current
+        return httpx.Request(request.method, url, headers=headers, content=content, extensions=extensions)
 
     @staticmethod
-    def _rebuild(original: httpx.Request, response: httpx.Response, body: bytes) -> httpx.Response:
+    def _rebuild(original: httpx.Request, response: httpx.Response, body: bytes, rest: Any = None) -> httpx.Response:
+        if rest is not None:  # streaming passthrough: raw bytes, so keep every header as sent
+            stream = _PassthroughStream(body, rest, response)
+            return httpx.Response(response.status_code, headers=response.headers, stream=stream, request=original)
         headers = [(k, v) for k, v in response.headers.items() if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
         return httpx.Response(response.status_code, headers=headers, content=body, request=original)
 
@@ -225,15 +359,49 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         return None
 
     def _exhausted(self, original: httpx.Request, record: dict[str, Any]) -> httpx.Response:
-        tried = ", ".join(f"{a['provider']}:{a['error_type']}" for a in record["attempts"])
+        tried = ", ".join(f"{a['provider']}:{a['error_type']}" for a in record["attempts"] if a.get("outcome") != "skipped")
+        if not tried:
+            tried = ", ".join(f"{a['provider']}:{a['error_type']}" for a in record["attempts"])
         message = f"{EXHAUSTED}: every {self.role} provider failed ({tried})"
         body = json.dumps({"error": {"message": message, "type": "provider_exhausted", "code": EXHAUSTED}}).encode()
         return httpx.Response(429, headers={"content-type": "application/json"}, content=body, request=original)
 
+    def _surface(self, original: httpx.Request, response: httpx.Response, text: str, route: Route, failure: FailureType) -> httpx.Response:
+        """The error response handed back to the SDK (so it raises its usual exception)."""
+        if self.policy.sanitize_errors:
+            message = f"{route.provider} rejected the request: {failure.value.lower()} (HTTP {response.status_code})"
+            body = json.dumps({"error": {"message": message, "type": failure.value.lower(), "code": response.status_code}})
+            return httpx.Response(response.status_code, headers={"content-type": "application/json"}, content=body.encode(), request=original)
+        return self._rebuild(original, response, self._redact(text).encode("utf-8"))
+
+    def _finalize(self, record: dict[str, Any], elapsed_s: float) -> None:
+        tried = [a for a in record["attempts"] if a.get("outcome") != "skipped"]
+        last = tried[-1] if tried else None
+        outcome = record["outcome"]
+        record["attempt"] = len(tried)
+        record["provider"] = record["actual_provider"] or (last["provider"] if last else record["primary_provider"])
+        record["model"] = record["actual_model"] or (last["model"] if last else record["primary_model"])
+        record["status"] = "success" if outcome == "success" else ("exhausted" if outcome == EXHAUSTED else "failed")
+        record["error_kind"] = None if outcome == "success" else (last["error_kind"] if last else None)
+        record["latency_ms"] = round(elapsed_s * 1000, 1)
+        record["failed_over"] = bool(record["fallback_used"])
+        if not self.policy.rich_records:  # eval records keep their original shape byte for byte
+            for key in ("streamed", "attempt", "provider", "model", "status", "error_kind", "latency_ms", "failed_over"):
+                record.pop(key, None)
+            for a in record["attempts"]:
+                for key in ("latency_ms", "outcome", "error_kind"):
+                    a.pop(key, None)
+
+    def _check_cancel(self) -> None:
+        event = _cancel.get()
+        if event is not None and event.is_set():
+            raise ProviderCancelled("request cancelled by the caller")
+
     # the fallback loop, written once as a generator of "send" / "sleep" steps
 
     def _plan(self, request: httpx.Request, body: bytes):
-        """Yields ("send", request) or ("sleep", seconds); receives (response, body) or an exception."""
+        """Yields ("send", request) or ("sleep", seconds); receives (response, body, rest) or an exception."""
+        started_at = self._clock()
         record: dict[str, Any] = {
             "role": self.role,
             "primary_provider": self.routes[0].provider,
@@ -245,49 +413,108 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             "outcome": None,
             "attempts": [],
             "usage": None,
+            "streamed": False,
             "timestamp": _now(),
         }
         calls = _calls.get()
         if calls is not None:
             calls.append(record)
-        last_error_response: httpx.Response | None = None
+        try:
+            return (yield from self._run(request, body, record, started_at))
+        finally:
+            self._finalize(record, self._clock() - started_at)
+
+    def _entry(self, route: Route, attempt: int) -> dict[str, Any]:
+        return {
+            "provider": route.provider,
+            "model": route.model,
+            "attempt": attempt,
+            "timestamp": _now(),
+            "latency_s": 0.0,
+            "latency_ms": 0.0,
+            "status_code": None,
+            "outcome": None,
+            "error_type": None,
+            "error_kind": None,
+            "retry_after_s": None,
+            "daily_quota": False,
+            "message": None,
+        }
+
+    def _run(self, request: httpx.Request, body: bytes, record: dict[str, Any], started_at: float):
+        policy = self.policy
+        deadline = started_at + policy.deadline_s if policy.deadline_s else None
+        streaming = False
+        if policy.stream_passthrough and body:
+            with contextlib.suppress(ValueError, AttributeError):
+                streaming = bool(json.loads(body).get("stream"))
+        record["streamed"] = streaming
+
+        # Providers that recently rate-limited are skipped; if every route is cooling down, probe the
+        # one that recovers first (once) so a stale cooldown can never block all traffic.
+        skipped: set[int] = set()
+        if self.cooldown is not None:
+            left = [self.cooldown.remaining(r.provider) for r in self.routes]
+            skipped = {i for i, v in enumerate(left) if v > 0}
+            if len(skipped) == len(self.routes):
+                skipped.discard(min(range(len(left)), key=left.__getitem__))
+        total_attempts = 0
+        gave_up = False
         for route_index, route in enumerate(self.routes):
-            for attempt in range(self.policy.max_retries_per_provider + 1):
+            if route_index in skipped:
+                entry = self._entry(route, 0)
+                entry.update(outcome="skipped", error_type="COOLING_DOWN", error_kind="cooling_down")
+                record["attempts"].append(entry)
+                if record["fallback_reason"] is None and route_index == 0:
+                    record["fallback_reason"] = "COOLING_DOWN"
+                continue
+            has_next = any(i not in skipped for i in range(route_index + 1, len(self.routes)))
+            for attempt in range(policy.max_retries_per_provider + 1):
+                self._check_cancel()
+                timeout_s = policy.attempt_timeout_s
+                if deadline is not None:
+                    remaining = deadline - self._clock()
+                    if remaining <= 0.05:
+                        gave_up = True
+                        break
+                    timeout_s = remaining if timeout_s is None else min(timeout_s, remaining)
+                if policy.max_total_attempts is not None and total_attempts >= policy.max_total_attempts:
+                    gave_up = True
+                    break
+                total_attempts += 1
                 started = time.perf_counter()
-                result = yield ("send", self._build(request, body, route))
-                entry: dict[str, Any] = {
-                    "provider": route.provider,
-                    "model": route.model,
-                    "attempt": attempt + 1,
-                    "timestamp": _now(),
-                    "latency_s": time.perf_counter() - started,
-                    "status_code": None,
-                    "error_type": None,
-                    "retry_after_s": None,
-                    "daily_quota": False,
-                    "message": None,
-                }
+                result = yield ("send", self._build(request, body, route, timeout_s))
+                entry = self._entry(route, attempt + 1)
+                entry["latency_s"] = time.perf_counter() - started
+                entry["latency_ms"] = round(entry["latency_s"] * 1000, 1)
                 record["attempts"].append(entry)
                 if isinstance(result, BaseException):
                     failure = classify_exception(result)
                     entry["error_type"] = failure.value
-                    entry["message"] = self._redact(f"{type(result).__name__}: {result}")[:300]
+                    entry["message"] = (
+                        failure.value if policy.sanitize_errors else self._redact(f"{type(result).__name__}: {result}")[:300]
+                    )
                     if failure not in FALLBACK_ELIGIBLE:
+                        entry.update(outcome="error", error_kind=failure.value.lower())
                         record["outcome"] = "error"
+                        logger.warning("provider_attempt provider=%s model=%s kind=%s", route.provider, route.model, failure.value)
                         raise result
                     retry_after = None
                 else:
-                    response, resp_body = result
+                    response, resp_body, rest = result
                     entry["status_code"] = response.status_code
                     if response.status_code < 400:
+                        entry["outcome"] = "success"
                         record.update(
                             actual_provider=route.provider,
                             actual_model=route.model,
-                            fallback_used=route_index > 0,
+                            fallback_used=route_index > 0 or any(a.get("outcome") == "skipped" for a in record["attempts"]),
                             outcome="success",
-                            usage=self._usage(resp_body),
+                            usage=None if rest is not None else self._usage(resp_body),
                         )
-                        return self._rebuild(request, response, resp_body)
+                        if self.cooldown is not None:
+                            self.cooldown.record_success(route.provider)
+                        return self._rebuild(request, response, resp_body, rest)
                     text = resp_body.decode("utf-8", "replace")
                     failure = classify_status(response.status_code, text)
                     retry_after = retry_after_seconds(response.headers)
@@ -295,26 +522,112 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
                         error_type=failure.value,
                         retry_after_s=retry_after,
                         daily_quota=is_daily_quota(text),
-                        message=self._redact(text)[:300],
+                        message=failure.value if policy.sanitize_errors else self._redact(text)[:300],
                     )
-                    last_error_response = self._rebuild(request, response, self._redact(text).encode("utf-8"))
                     if failure not in FALLBACK_ELIGIBLE:
+                        entry.update(outcome="error", error_kind=failure.value.lower())
+                        logger.warning(
+                            "provider_attempt provider=%s model=%s kind=%s status=%s",
+                            route.provider, route.model, failure.value, response.status_code,
+                        )  # fmt: skip
+                        misconfigured = failure in (FailureType.AUTHENTICATION_ERROR, FailureType.MODEL_NOT_FOUND)
+                        if misconfigured and policy.failover_on_misconfig and has_next:
+                            # Our key/model is wrong, not the request: nothing was generated, so the
+                            # next provider is safe. Recorded, and the route is cooled so the bad key
+                            # is not retried on every request.
+                            if self.cooldown is not None:
+                                self.cooldown.mark(route.provider, policy.cooldown_misconfig_s, failure.value.lower())
+                            if record["fallback_reason"] is None and route_index == 0:
+                                record["fallback_reason"] = failure.value
+                            break
+                        if self.cooldown is not None:
+                            self.cooldown.record_error(route.provider, failure.value.lower())
+                        if policy.failover_on_misconfig and misconfigured and any(a.get("outcome") == "error" and a is not entry for a in record["attempts"]):
+                            break  # earlier routes failed too: report exhaustion, not this one error
                         record.update(actual_provider=route.provider, actual_model=route.model, outcome="error")
-                        return last_error_response  # surfaced by the SDK as its usual exception
+                        return self._surface(request, response, text, route, failure)
+                entry.update(outcome="error", error_kind=failure.value.lower())
+                logger.warning(
+                    "provider_attempt provider=%s model=%s kind=%s status=%s attempt=%d",
+                    route.provider, route.model, failure.value, entry["status_code"], attempt + 1,
+                )  # fmt: skip
                 if record["fallback_reason"] is None and route_index == 0:
                     record["fallback_reason"] = failure.value
-                last_try = attempt == self.policy.max_retries_per_provider
+                if self.cooldown is not None:
+                    if failure == FailureType.RATE_LIMIT:
+                        seconds = (
+                            policy.cooldown_daily_s
+                            if entry["daily_quota"]
+                            else (retry_after if retry_after is not None else policy.cooldown_default_s)
+                        )
+                        self.cooldown.mark(route.provider, min(seconds, policy.cooldown_max_s), failure.value.lower())
+                    else:
+                        self.cooldown.record_error(route.provider, failure.value.lower())
+                last_try = attempt == policy.max_retries_per_provider
+                if failure == FailureType.TIMEOUT and has_next and policy.switch_on_timeout:
+                    last_try = True
+                if last_try and self.cooldown is not None and failure != FailureType.RATE_LIMIT and policy.cooldown_failure_s:
+                    self.cooldown.mark(route.provider, policy.cooldown_failure_s, failure.value.lower())
                 if last_try or entry["daily_quota"]:
                     break  # a daily quota will not reset within a retry
-                wait = retry_after if retry_after is not None else self.policy.retry_backoff_s
-                if wait > self.policy.max_retry_after_s:
+                if failure == FailureType.RATE_LIMIT and has_next and policy.switch_on_rate_limit:
+                    break  # another provider can answer now; honour Retry-After via the cooldown instead
+                if retry_after is not None:
+                    wait = retry_after
+                else:
+                    wait = min(policy.max_backoff_s, policy.retry_backoff_s * policy.backoff_multiplier**attempt)
+                    if policy.jitter > 0 and wait > 0:
+                        wait *= 1 - policy.jitter + policy.jitter * self._rng.random()
+                if wait > policy.max_retry_after_s:
                     break  # waiting this long would stall the run; the next provider is faster
+                if deadline is not None and self._clock() + wait >= deadline:
+                    break  # the wait would eat the whole remaining budget
                 if wait > 0:
                     yield ("sleep", wait)
+            if gave_up:
+                break
         record["outcome"] = EXHAUSTED
-        if record["fallback_reason"] is None:
+        if record["fallback_reason"] is None and record["attempts"]:
             record["fallback_reason"] = record["attempts"][0]["error_type"]
+        if gave_up:
+            record["deadline_exceeded"] = True
+            tail = self._entry(self.routes[-1], 0)
+            tail.update(outcome="skipped", error_type="DEADLINE", error_kind="deadline_exceeded")
+            record["attempts"].append(tail)
         return self._exhausted(request, record)
+
+    def _sleep_step(self, seconds: float) -> None:
+        event = _cancel.get()
+        if event is None:
+            self._sleep(seconds)
+            return
+        left = seconds
+        while left > 0:
+            step = min(0.25, left)
+            self._sleep(step)
+            left -= step
+            self._check_cancel()
+
+    async def _async_sleep_step(self, seconds: float) -> None:
+        event = _cancel.get()
+        if event is None:
+            await self._async_sleep(seconds)
+            return
+        left = seconds
+        while left > 0:
+            step = min(0.25, left)
+            await self._async_sleep(step)
+            left -= step
+            self._check_cancel()
+
+    def _wants_stream(self, request: httpx.Request) -> bool:
+        return self.policy.stream_passthrough and b'"stream"' in (request.content or b"") and self._is_stream_body(request)
+
+    @staticmethod
+    def _is_stream_body(request: httpx.Request) -> bool:
+        with contextlib.suppress(ValueError, AttributeError, TypeError):
+            return bool(json.loads(request.content).get("stream"))
+        return False
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         plan = self._plan(request, request.read())
@@ -323,13 +636,26 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             kind, value = step
             try:
                 if kind == "sleep":
-                    self._sleep(value)
+                    self._sleep_step(value)
                     step = plan.send(None)
                     continue
+                response = None
                 try:
                     response = self._sync_inner.handle_request(value)
-                    result: Any = (response, response.read())
+                    if response.status_code < 400 and self._wants_stream(value) and _is_sse(response):
+                        iterator = iter(response.stream)
+                        first = b""
+                        while not first:
+                            chunk = next(iterator, None)
+                            if chunk is None:
+                                break
+                            first = chunk
+                        result: Any = (response, first, iterator)
+                    else:
+                        result = (response, response.read(), None)
                 except httpx.HTTPError as exc:
+                    if response is not None:
+                        response.close()
                     result = exc
                 step = plan.send(result)
             except StopIteration as done:
@@ -342,13 +668,26 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             kind, value = step
             try:
                 if kind == "sleep":
-                    await self._async_sleep(value)
+                    await self._async_sleep_step(value)
                     step = plan.send(None)
                     continue
+                response = None
                 try:
                     response = await self._async_inner.handle_async_request(value)
-                    result: Any = (response, await response.aread())
+                    if response.status_code < 400 and self._wants_stream(value) and _is_sse(response):
+                        iterator = response.stream.__aiter__()
+                        first = b""
+                        while not first:
+                            try:
+                                first = await iterator.__anext__()
+                            except StopAsyncIteration:
+                                break
+                        result = (response, first, iterator)
+                    else:
+                        result = (response, await response.aread(), None)
                 except httpx.HTTPError as exc:
+                    if response is not None:
+                        await response.aclose()
                     result = exc
                 step = plan.send(result)
             except StopIteration as done:
@@ -359,6 +698,10 @@ class FallbackTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         await self._async_inner.aclose()
+
+
+def _is_sse(response: httpx.Response) -> bool:
+    return "text/event-stream" in response.headers.get("content-type", "").lower()
 
 
 def provider_health(records: list[dict[str, Any]], keys: tuple[str, ...] = ("provider_calls", "judge_provider_calls")) -> dict[str, Any]:

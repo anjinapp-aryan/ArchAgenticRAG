@@ -226,13 +226,33 @@ def chat_model(
     inner_transport: Any = None,
     timeout: float | None = None,
     max_retries: int | None = None,
+    transport: Any = None,
+    transport_timeout: float = 60.0,
 ):
-    """A LangChain chat model for any preset provider (optionally behind the fallback transport)."""
+    """A LangChain chat model for any preset provider (optionally behind the fallback transport).
+
+    ``transport`` (a prebuilt ``FallbackTransport``, used by the playground) takes precedence over
+    ``strategy``; the SDK's own retries are off because the transport owns retrying."""
     from langchain_openai import ChatOpenAI
 
     kwargs: dict[str, Any] = {} if temperature is None else {"temperature": temperature}
     if max_tokens is not None:
         kwargs["max_completion_tokens"] = max_tokens
+    if transport is not None:
+        import httpx
+
+        from archagenticrag.provider_fallback import PLACEHOLDER_BASE_URL
+
+        return ChatOpenAI(
+            model=model,
+            base_url=PLACEHOLDER_BASE_URL,
+            api_key="routed-by-provider-fallback",
+            max_retries=0,
+            timeout=transport_timeout,
+            http_client=httpx.Client(transport=transport, timeout=transport_timeout),
+            http_async_client=httpx.AsyncClient(transport=transport, timeout=transport_timeout),
+            **kwargs,
+        )
     fallback = _fallback(strategy)
     if fallback is None:
         base_url, api_key = resolve(provider)

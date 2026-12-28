@@ -5,16 +5,27 @@ import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area"
 
 import { cn } from "@/lib/utils"
 
+interface ScrollAreaProps
+  extends React.ComponentPropsWithoutRef<typeof ScrollAreaPrimitive.Root> {
+  /** Accessible name of the scrolling region. Keyboard users can focus it and scroll with the arrow keys. */
+  label?: string
+}
+
 const ScrollArea = React.forwardRef<
   React.ElementRef<typeof ScrollAreaPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof ScrollAreaPrimitive.Root>
->(({ className, children, ...props }, ref) => (
+  ScrollAreaProps
+>(({ className, children, label = "Scrollable content", ...props }, ref) => (
   <ScrollAreaPrimitive.Root
     ref={ref}
     className={cn("relative overflow-hidden", className)}
     {...props}
   >
-    <ScrollAreaPrimitive.Viewport className="h-full w-full rounded-[inherit]">
+    <ScrollAreaPrimitive.Viewport
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+      className="h-full w-full rounded-[inherit] focus-visible:outline-offset-[-2px]"
+    >
       {children}
     </ScrollAreaPrimitive.Viewport>
     <ScrollBar />

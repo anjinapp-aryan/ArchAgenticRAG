@@ -57,6 +57,7 @@ from archagenticrag.playground.providers import (
     CallBudgetExceededError,
     build_playground_llm,
     build_usage_summary,
+    failover_enabled,
     redact_secrets,
     resolve_selected_provider,
 )
@@ -72,7 +73,7 @@ from archagenticrag.playground.schemas import (
     StrategyMeta,
     TraceEvent,
 )
-from archagenticrag.provider_fallback import collect_provider_calls
+from archagenticrag.provider_fallback import cancel_scope, collect_provider_calls
 
 STRATEGY_CATALOG: list[StrategyMeta] = [
     StrategyMeta(
@@ -588,7 +589,7 @@ def run_strategy(
     # Resolve provider & model (never silently swaps)
     if llm is None:
         provider_used, model_used = resolve_selected_provider(req.provider, req.model)
-        llm, fallback_active = build_playground_llm(
+        llm, _ = build_playground_llm(
             provider=provider_used,
             model=model_used,
             temperature=req.temperature,
@@ -596,9 +597,8 @@ def run_strategy(
             timeout_s=req.timeout_s,
             enable_fallback=req.enable_fallback,
             fallback_providers=req.fallback_providers,
+            auto_mode=not (req.provider or "").strip(),
         )
-        if fallback_active:
-            warnings.append("Opt-in multi-provider fallback is active for this run (different config than single mode).")
     else:
         provider_used = req.provider or "injected"
         model_used = req.model or "injected"
@@ -674,7 +674,7 @@ def run_strategy(
             opened_readonly_clients.append(c)
         return c, st, d, m
 
-    with collect_provider_calls() as provider_calls:
+    with collect_provider_calls() as provider_calls, cancel_scope(cancel_event):
         try:
             if req.strategy == "naive":
                 retrieval_mode = "dense(similarity)"
@@ -731,7 +731,7 @@ def run_strategy(
                     TraceEvent(
                         step="generate",
                         node="basic_rag.generate",
-                        detail=f"Generated grounded answer with {provider_used}/{model_used}.",
+                        detail="Generated grounded answer.",
                     )
                 )
 
@@ -809,7 +809,7 @@ def run_strategy(
                     TraceEvent(
                         step="generate",
                         node="generator",
-                        detail=f"Generated grounded answer via {provider_used}/{model_used}.",
+                        detail="Generated grounded answer.",
                         latency_ms=round((time.perf_counter() - t_g) * 1000, 2),
                     )
                 )
@@ -993,7 +993,7 @@ def run_strategy(
                     TraceEvent(
                         step="generate",
                         node="generator",
-                        detail=f"Generated grounded answer via {provider_used}/{model_used}.",
+                        detail="Generated grounded answer.",
                         latency_ms=round((time.perf_counter() - t_g) * 1000, 2),
                     )
                 )
@@ -1495,6 +1495,8 @@ def run_strategy(
             if not answer:
                 answer = f"Stopped early to protect API quota: {error_msg}"
         except Exception as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                raise RunCancelledError("Execution cancelled.") from exc
             error_msg = f"{type(exc).__name__}: {redact_secrets(exc)}"
             trace.append(TraceEvent(step="error", node=req.strategy, status="error", detail=error_msg))
             if not answer:
@@ -1527,6 +1529,16 @@ def run_strategy(
         model=model_used,
         provider_calls=provider_calls,
     )
+    failovers: dict[tuple[Any, ...], int] = {}  # a provider swap is never silent, but is reported once per route
+    for call in provider_calls:
+        if call.get("fallback_used"):
+            route = (call.get("primary_provider"), call.get("actual_provider"), call.get("actual_model"))
+            failovers[route] = failovers.get(route, 0) + 1
+    for (primary, actual, actual_model), count in failovers.items():
+        calls_text = "1 call" if count == 1 else f"{count} calls"
+        warnings.append(
+            f"Provider failover: {primary} could not answer, so {actual} ({actual_model}) answered {calls_text}."
+        )
     total_ms = round((time.perf_counter() - started) * 1000, 2)
 
     return PlaygroundResponse(
@@ -1579,6 +1591,7 @@ def compare_strategies(
     graph_cache_dir: Any = None,
 ) -> CompareResponse:
     """Run multiple strategies sequentially against the exact same question, corpus, and model."""
+    auto_requested = failover_enabled() and not (req.provider or "").strip()  # no provider chosen: keep failover on for every row
     if llm is None:
         provider_used, model_used = resolve_selected_provider(req.provider, req.model)
     else:
@@ -1608,7 +1621,7 @@ def compare_strategies(
             embedding_model=req.embedding_model,
             provider=provider_used if llm is None else req.provider,
             model=model_used if llm is None else req.model,
-            enable_fallback=req.enable_fallback,
+            enable_fallback=req.enable_fallback or auto_requested,
             fallback_providers=req.fallback_providers,
             temperature=req.temperature,
             max_tokens=req.max_tokens,

@@ -328,11 +328,11 @@ test("Phase 12 multi_agent 2D/3D visualization plans, bidirectional mappings, an
   assert.equal(aprTrace[0]?.status, "fallback");
   assert.equal(aprTrace[aprTrace.length - 1]?.status, "fallback");
 
-  const workspaceSrc = fs.readFileSync(
-    path.join(SIMULATOR_UI_ROOT, "src/app/playground/components/playground-workspace.tsx"),
+  const labSrc = fs.readFileSync(
+    path.join(SIMULATOR_UI_ROOT, "src/app/multi-agent/components/multi-agent-lab.tsx"),
     "utf8"
   );
-  assert.match(workspaceSrc, /isApprovalPending409/);
+  assert.match(labSrc, /isApprovalPending409/);
 
   const parTrace = multiAgentRunToTraceEvents({
     execution_id: "exec_ma_par",

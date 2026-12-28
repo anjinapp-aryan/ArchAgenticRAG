@@ -1,0 +1,249 @@
+{
+  "run_id": "20261027T180058Z-exp02-hybrid-bm25-690aff0c-85de18",
+  "run_name": "exp02-hybrid-bm25",
+  "started_at": "2026-10-27T18:00:58.193579+00:00",
+  "git": {
+    "commit": "508171769918e4fa4219c06de424066135c1e663",
+    "dirty": true
+  },
+  "python": "3.12.10",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "packages": {
+    "ragas": "0.4.3",
+    "langfuse": "4.16.0",
+    "openai": "3.3.0",
+    "langchain-core": "1.6.6",
+    "langchain-community": "0.3.31",
+    "langgraph": "1.2.12",
+    "langchain-qdrant": "1.1.0",
+    "qdrant-client": "1.19.1",
+    "docling": null
+  },
+  "config_path": "eval\\configs\\exp02-hybrid-bm25.yaml",
+  "config_fingerprint": "690aff0c9e3997bd",
+  "config": {
+    "config_version": 1,
+    "run_name": "exp02-hybrid-bm25",
+    "dataset": {
+      "path": "eval\\datasets\\peps-v1\\golden.json",
+      "corpus_dir": "data\\corpus\\peps"
+    },
+    "target": {
+      "factory": "archagenticrag.graphs.basic_rag:build_graph",
+      "kwargs": {},
+      "input_key": "question",
+      "answer_key": "answer",
+      "contexts_key": "documents",
+      "record_keys": []
+    },
+    "system": {
+      "generator": {
+        "provider": "groq",
+        "model": "openai/gpt-oss-120b",
+        "temperature": 0.0
+      },
+      "embedding": {
+        "provider": "local",
+        "model": "BAAI/bge-small-en-v1.5",
+        "temperature": null
+      },
+      "reranker": null,
+      "retrieval": {
+        "mode": "hybrid",
+        "sparse": {
+          "provider": "local",
+          "model": "Qdrant/bm25",
+          "modifier": "idf"
+        },
+        "fusion": "rrf",
+        "top_k": 4,
+        "search_type": "similarity",
+        "embedding_dimension": 384,
+        "qdrant": {
+          "url": "http://localhost:6333",
+          "collection": "peps_v1_bge_small_docling_480_hybrid_bm25"
+        }
+      },
+      "chunking": {
+        "strategy": "docling_hybrid",
+        "tokenizer": "BAAI/bge-small-en-v1.5",
+        "max_tokens": 480,
+        "merge_peers": true
+      },
+      "decomposition": null
+    },
+    "judge": {
+      "llm": {
+        "provider": "groq",
+        "model": "qwen/qwen3.8-27b",
+        "temperature": 0.0
+      },
+      "embedding": {
+        "provider": "gemini",
+        "model": "gemini-embedding-001",
+        "temperature": null
+      }
+    },
+    "metrics": [
+      "faithfulness",
+      "answer_relevancy",
+      "context_precision",
+      "context_recall",
+      "answer_correctness",
+      "abstention",
+      "clarification"
+    ],
+    "triage": {
+      "context_recall": 0.5,
+      "faithfulness": 0.7,
+      "answer_correctness": 0.5,
+      "answer_relevancy": 0.5,
+      "context_precision": 0.5
+    },
+    "pricing": [],
+    "langfuse": {
+      "enabled": false,
+      "dataset_name": "peps-golden-v1"
+    },
+    "max_concurrency": 2
+  },
+  "dataset": {
+    "dataset_id": "peps-golden",
+    "version": "1.0.0",
+    "items": 42,
+    "sha256": "18a359e928ae792fec9fcb74e11b2efce7338f520974a2c0f2c0ada0f270a520"
+  },
+  "corpus": {
+    "corpus_id": "peps-v1",
+    "source_commit": "50803e5f0aa404f34093c16d13a9bd7d21d904d1",
+    "manifest_sha256": "b3f7f85b9c47e3784b682188e9f86f30a7c1828666ccc52879ee4a2885a9da03"
+  },
+  "target_metadata": {
+    "graph": "basic_rag",
+    "index": {
+      "corpus_id": "peps-v1",
+      "corpus_source_commit": "50803e5f0aa404f34093c16d13a9bd7d21d904d1",
+      "corpus_manifest_sha256": "b3f7f85b9c47e3784b682188e9f86f30a7c1828666ccc52879ee4a2885a9da03",
+      "chunks_per_document": {
+        "pep-0008": 49,
+        "pep-0020": 6,
+        "pep-0257": 12,
+        "pep-0484": 78,
+        "pep-0518": 24,
+        "pep-0526": 25,
+        "pep-0544": 52,
+        "pep-0563": 29,
+        "pep-0572": 48,
+        "pep-0585": 20,
+        "pep-0604": 15,
+        "pep-0621": 47,
+        "pep-0649": 50
+      },
+      "versions": {
+        "docling-slim": "2.131.0",
+        "docling-core": "2.99.0",
+        "docutils": "0.23",
+        "fastembed": "0.8.1"
+      },
+      "embedding_model": "BAAI/bge-small-en-v1.5",
+      "embedding_provider": "local",
+      "embedding_dimension": 384,
+      "chunking": {
+        "strategy": "docling_hybrid",
+        "tokenizer": "BAAI/bge-small-en-v1.5",
+        "max_tokens": 480,
+        "merge_peers": true
+      },
+      "chunks": 455,
+      "indexed_at": "2026-10-27T17:59:54.944331+00:00",
+      "retrieval_mode": "hybrid",
+      "sparse": {
+        "provider": "local",
+        "model": "Qdrant/bm25",
+        "modifier": "idf",
+        "vector_name": "langchain-sparse"
+      }
+    },
+    "prompt": "You are a question-answering assistant. Answer the user's question using only the numbered context passages provided below.\n- Do not use outside knowledge and do not invent facts.\n- If the context does not contain the information needed to answer, say clearly that the provided documents do not contain the answer.\n- Keep the answer concise.\n\nContext:\n{context}"
+  },
+  "judge_deferred": true,
+  "finished_at": "2026-10-27T18:06:55.498742+00:00",
+  "resumes": [
+    {
+      "started_at": "2026-10-27T18:13:26.485056+00:00",
+      "judge": false,
+      "git": {
+        "commit": "508171769918e4fa4219c06de424066135c1e663",
+        "dirty": true
+      },
+      "pending_items": 6,
+      "rerun_items": [],
+      "rescored_metrics": {},
+      "stopped_on_daily_quota": "B06: OpenAIRateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m0y8pdt4ehgrwfg0vz0kqf8j` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198218, Requested 1957. Please try again in 1m15.6s. Need more token",
+      "finished_at": "2026-10-27T18:13:30.610214+00:00",
+      "still_pending_items": 42
+    },
+    {
+      "started_at": "2026-10-27T18:13:45.357163+00:00",
+      "judge": false,
+      "git": {
+        "commit": "508171769918e4fa4219c06de424066135c1e663",
+        "dirty": true
+      },
+      "pending_items": 6,
+      "rerun_items": [
+        "B06"
+      ],
+      "rescored_metrics": {},
+      "stopped_on_daily_quota": "C03: OpenAIRateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m0y8pdt4ehgrwfg0vz0kqf8j` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199344, Requested 1085. Please try again in 3m5.328s. Need more toke",
+      "finished_at": "2026-10-27T18:13:59.817000+00:00",
+      "still_pending_items": 42
+    },
+    {
+      "started_at": "2026-10-29T13:12:44.248578+00:00",
+      "judge": false,
+      "git": {
+        "commit": "508171769918e4fa4219c06de424066135c1e663",
+        "dirty": true
+      },
+      "pending_items": 5,
+      "rerun_items": [],
+      "rescored_metrics": {},
+      "stopped_on_daily_quota": null,
+      "finished_at": null
+    },
+    {
+      "started_at": "2026-10-29T13:13:13.009329+00:00",
+      "judge": false,
+      "git": {
+        "commit": "508171769918e4fa4219c06de424066135c1e663",
+        "dirty": true
+      },
+      "pending_items": 5,
+      "rerun_items": [],
+      "rescored_metrics": {},
+      "stopped_on_daily_quota": null,
+      "finished_at": null
+    },
+    {
+      "started_at": "2026-10-29T13:13:42.574752+00:00",
+      "judge": false,
+      "git": {
+        "commit": "508171769918e4fa4219c06de424066135c1e663",
+        "dirty": true
+      },
+      "pending_items": 5,
+      "rerun_items": [
+        "C03",
+        "C05",
+        "E01",
+        "E05",
+        "F06"
+      ],
+      "rescored_metrics": {},
+      "stopped_on_daily_quota": null,
+      "finished_at": "2026-10-29T13:13:53.178317+00:00",
+      "still_pending_items": 42
+    }
+  ]
+}

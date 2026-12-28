@@ -219,7 +219,7 @@ export function NaiveRagLaneGuides({ nodes }: NaiveRagLaneGuidesProps) {
           center
           zIndexRange={[1, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-indigo-400/45 bg-slate-950/88 px-2 py-0.5 text-[9px] font-semibold tracking-[0.14em] text-indigo-300">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-indigo-400/45 bg-slate-950/88 px-2 py-0.5 text-[11px] font-semibold tracking-[0.14em] text-indigo-300">
             OFFLINE INDEXING LANE
           </div>
         </Html>
@@ -318,7 +318,7 @@ export function NaiveRagLaneGuides({ nodes }: NaiveRagLaneGuidesProps) {
           center
           zIndexRange={[1, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-cyan-400/45 bg-slate-950/88 px-2 py-0.5 text-[9px] font-semibold tracking-[0.14em] text-cyan-300">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-cyan-400/45 bg-slate-950/88 px-2 py-0.5 text-[11px] font-semibold tracking-[0.14em] text-cyan-300">
             ONLINE QUERY LANE
           </div>
         </Html>

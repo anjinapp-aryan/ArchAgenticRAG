@@ -34,7 +34,7 @@ export function AgentTracePanel({
               Bounded state machine decisions, evidence grades, query rewrites, and loop safeguards.
             </CardDescription>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
             <span className="rounded-full border bg-muted/50 px-2.5 py-0.5">
               Iterations: {iterations}{maxIterations ? ` / ${maxIterations}` : ""}
             </span>
@@ -85,20 +85,20 @@ export function AgentTracePanel({
                 </span>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono font-semibold uppercase text-[11px]">{ev.step}</span>
+                    <span className="font-mono font-semibold text-xs">{ev.step}</span>
                     {ev.iteration > 0 && (
-                      <span className="rounded bg-background border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      <span className="rounded bg-background border px-1.5 py-0.5 text-xs text-muted-foreground">
                         iter {ev.iteration}
                       </span>
                     )}
                     {ev.decision && (
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                         {ev.decision}
                       </span>
                     )}
                   </div>
                   {ev.latency_ms > 0 && (
-                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
                       <Clock className="h-3 w-3" />
                       {ev.latency_ms.toFixed(0)} ms
                     </span>

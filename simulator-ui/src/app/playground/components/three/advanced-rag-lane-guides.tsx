@@ -361,7 +361,7 @@ export function AdvancedRagLaneGuides({
           center
           zIndexRange={[1, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-amber-400/45 bg-slate-950/88 px-2 py-0.5 text-[8.5px] font-semibold tracking-[0.12em] text-amber-300">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-amber-400/45 bg-slate-950/88 px-2 py-0.5 text-[11px] font-semibold tracking-[0.12em] text-amber-300">
             LANE A · KEYWORD RETRIEVAL (BM25)
           </div>
         </Html>
@@ -439,7 +439,7 @@ export function AdvancedRagLaneGuides({
           center
           zIndexRange={[1, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-sky-400/45 bg-slate-950/88 px-2 py-0.5 text-[8.5px] font-semibold tracking-[0.12em] text-sky-300">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-sky-400/45 bg-slate-950/88 px-2 py-0.5 text-[11px] font-semibold tracking-[0.12em] text-sky-300">
             LANE B · SEMANTIC RETRIEVAL (DENSE)
           </div>
         </Html>
@@ -531,7 +531,7 @@ export function AdvancedRagLaneGuides({
           center
           zIndexRange={[1, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/45 bg-slate-950/88 px-2 py-0.5 text-[8.5px] font-semibold tracking-[0.12em] text-purple-300">
+          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-purple-400/45 bg-slate-950/88 px-2 py-0.5 text-[11px] font-semibold tracking-[0.12em] text-purple-300">
             HYBRID · RRF CONVERGENCE ZONE
           </div>
         </Html>
@@ -567,7 +567,7 @@ export function AdvancedRagLaneGuides({
           zIndexRange={[1, 0]}
         >
           <div
-            className={`pointer-events-none select-none whitespace-nowrap rounded border bg-slate-950/88 px-2 py-0.5 text-[8.5px] font-semibold tracking-[0.12em] ${
+            className={`pointer-events-none select-none whitespace-nowrap rounded border bg-slate-950/88 px-2 py-0.5 text-[11px] font-semibold tracking-[0.12em] ${
               rerankerEnabled
                 ? "border-pink-400/45 text-pink-300"
                 : "border-slate-500/45 text-slate-400"

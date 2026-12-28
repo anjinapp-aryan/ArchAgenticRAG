@@ -1,0 +1,46 @@
+{
+  "items": 42,
+  "system_errors": 0,
+  "metric_value_missing": {},
+  "metrics_overall": {},
+  "metrics_by_category": {},
+  "pass_rate_by_category": {
+    "A_direct_factual": 0.0,
+    "B_multi_sentence": 0.0,
+    "C_multi_document": 0.0,
+    "D_ambiguous": 0.0,
+    "E_out_of_corpus": 0.0,
+    "F_retrieval_challenge": 0.0,
+    "G_multi_hop": 0.0
+  },
+  "failure_matrix": {
+    "OTHER": {
+      "count": 42,
+      "pct_of_failures": 1.0
+    }
+  },
+  "latency_s": {
+    "mean": 9.273084304761953,
+    "p50": 9.132455650000338,
+    "p95": 23.87522042499968,
+    "retrieval_mean": 0.022349278571417535,
+    "retrieval_p50": 0.018827100000180508,
+    "retrieval_p95": 0.03777286499998809,
+    "generation_mean": 9.240244533333485,
+    "generation_p50": 9.101068699999814,
+    "generation_p95": 23.84552519999943
+  },
+  "llm_calls": {
+    "total": 42,
+    "mean_per_item": 1.0
+  },
+  "tokens_by_model": {
+    "openai/gpt-oss-120b": {
+      "input_tokens": 47117,
+      "output_tokens": 10193
+    }
+  },
+  "estimated_cost_usd_by_model": {
+    "openai/gpt-oss-120b": null
+  }
+}

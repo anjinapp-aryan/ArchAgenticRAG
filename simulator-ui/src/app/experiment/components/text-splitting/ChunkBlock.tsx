@@ -1,44 +1,46 @@
 import { EnhancedTextBlock } from "@/app/experiment/types/text-splitting";
-import { getChunkColor } from "@/app/experiment/constants/chunk-colors";
+import { ChunkColor, getChunkColor } from "@/app/experiment/constants/chunk-colors";
+import { cn } from "@/lib/utils";
 
 interface ChunkBlockProps {
   block: EnhancedTextBlock;
   index: number;
   onHover: (index: number | null) => void;
+  /** Overrides the colour picked from the index, e.g. to colour children by their parent. */
+  color?: ChunkColor;
 }
 
-export function ChunkBlock({ block, index, onHover }: ChunkBlockProps) {
-  const color = getChunkColor(index);
+export function ChunkBlock({ block, index, onHover, color }: ChunkBlockProps) {
+  const { bg, border } = color ?? getChunkColor(index);
+  const overlapLength = block.overlapText?.length ?? 0;
 
   return (
     <span
-      className={`${color.bg} px-1.5 py-0.5 rounded mx-0.5 inline-block cursor-pointer 
-      transition-opacity hover:opacity-80 relative group`}
+      className={cn(
+        "mx-0.5 my-0.5 inline rounded-sm border-l-2 px-1.5 py-0.5 text-foreground",
+        "box-decoration-clone transition-colors hover:brightness-125",
+        bg,
+        border
+      )}
       onMouseEnter={() => onHover(index)}
       onMouseLeave={() => onHover(null)}
     >
-      <span className="absolute -top-2 -right-1 bg-muted-foreground/10 text-muted-foreground text-[10px] px-1 rounded">
-        {block.text.length}
+      <span
+        className="mr-1.5 font-mono text-xs text-subtle"
+        title={`Chunk ${index + 1}, ${block.text.length} characters`}
+      >
+        {index + 1}
+        <span className="text-muted-foreground"> · {block.text.length}</span>
       </span>
-      <>
-        {block.overlapText && block.overlapText.length > 0 && (
-          <span
-            className="inline-block px-1.5 py-0.5 -ml-1 border-2 border-dashed border-orange-400 bg-orange-100 text-orange-800 rounded font-medium text-xs mr-1"
-            title={`${block.overlapText.length} characters shared with previous chunk`}
-          >
-            ↪ {block.overlapText}
-          </span>
-        )}
+      {overlapLength > 0 && (
         <span
-          className={
-            block.overlapText && block.overlapText.length > 0
-              ? "text-gray-700"
-              : ""
-          }
+          className="mr-1 rounded-sm border border-dashed border-warning/60 bg-warning/15 px-1 text-xs font-medium text-warning"
+          title={`${overlapLength} characters shared with previous chunk`}
         >
-          {block.text.slice(block.overlapText?.length || 0)}
+          ↪ {block.overlapText}
         </span>
-      </>
+      )}
+      <span>{block.text.slice(overlapLength)}</span>
     </span>
   );
 }

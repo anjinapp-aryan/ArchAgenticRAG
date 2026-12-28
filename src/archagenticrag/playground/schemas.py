@@ -335,6 +335,9 @@ class GraphIndexResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+ProviderStatus = Literal["ready", "missing_credentials", "disabled", "cooling_down", "local_only"]
+
+
 class ProviderInfo(BaseModel):
     id: str
     configured: bool
@@ -342,6 +345,36 @@ class ProviderInfo(BaseModel):
     default_model: str | None = None
     supported_models: list[str] = Field(default_factory=list)
     verified_in_repo: bool = False
+    enabled: bool = Field(
+        default=True, description="False when the provider is listed in PLAYGROUND_DISABLED_PROVIDERS."
+    )
+    status: ProviderStatus = Field(
+        default="missing_credentials",
+        description=(
+            "'ready' only means the required credentials are present in the backend environment; it is NOT a "
+            "live check, so a ready provider can still be rate limited, out of quota or down. "
+            "'cooling_down': recently returned 429/quota or was misconfigured and is being skipped. "
+            "'local_only': a local server (Ollama) on a hosted deployment without an explicit base URL."
+        ),
+    )
+    free_tier: bool = Field(default=False, description="The provider offers a free tier or free models.")
+    last_error_kind: str | None = Field(
+        default=None,
+        description="Category of the last failure seen by this process (e.g. 'rate_limit'); never a raw message.",
+    )
+
+
+class FailoverRoute(BaseModel):
+    provider: str
+    model: str
+
+
+class FailoverInfo(BaseModel):
+    enabled: bool = Field(description="Automatic failover is on when no provider is selected in the request.")
+    order: list[str] = Field(description="Provider order used for the automatic chain.")
+    active_chain: list[FailoverRoute] = Field(
+        description="Enabled providers with credentials, in order, with the model each would use right now."
+    )
 
 
 class StrategyMeta(BaseModel):
@@ -387,3 +420,4 @@ class PlaygroundMetaResponse(BaseModel):
     default_qdrant_collection: str
     cached_graphs: list[dict[str, Any]]
     pricing_models_loaded: int
+    failover: FailoverInfo = Field(default_factory=lambda: FailoverInfo(enabled=False, order=[], active_chain=[]))

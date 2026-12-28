@@ -44,9 +44,9 @@ const Scene3DViewport = dynamic(
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-[420px] items-center justify-center rounded-lg border border-slate-800 bg-[#070b14] p-6 text-xs text-slate-300"
+        className="flex min-h-[420px] items-center justify-center rounded-lg border border-slate-800 bg-background p-6 text-sm text-slate-300"
       >
-        Loading interactive 3D architecture studio...
+        Loading the 3D view
       </div>
     ),
   }
@@ -751,9 +751,7 @@ export function ArchitectureRenderer({
     >
       {/* Mandatory 2D <-> 3D View Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-          Architecture Visualization
-        </span>
+        <h3 className="text-base font-medium">Pipeline diagram</h3>
         <div
           role="group"
           aria-label="Architecture visualization renderer mode"
@@ -811,7 +809,7 @@ export function ArchitectureRenderer({
       {webglError && rendererMode === "2d" && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300"
+          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-300"
         >
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span className="flex-1">{webglError}</span>
@@ -850,31 +848,31 @@ export function ArchitectureRenderer({
             onHoverNode={handleHoverNode}
           />
           {selectedNodeObj && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-cyan-500/30 bg-cyan-500/5 px-3 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-foreground">
                   Selected: {selectedNodeObj.label}
                 </span>
                 {selectedNodeObj.sublabel && (
-                  <span className="font-mono text-[10px] text-muted-foreground">
+                  <span className="font-mono text-xs text-muted-foreground">
                     ({selectedNodeObj.sublabel})
                   </span>
                 )}
                 {selectedNodeObj.status && !isRunning && (
-                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] uppercase">
+                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs uppercase">
                     {selectedNodeObj.status}
                   </span>
                 )}
                 {selectedNodeObj.description && (
                   <span className="hidden md:inline text-muted-foreground">
-                    — {selectedNodeObj.description}
+                    {selectedNodeObj.description}
                   </span>
                 )}
               </div>
               <button
                 type="button"
                 onClick={resetSelection}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label="Clear selected component"
               >
                 <X className="h-3 w-3" />
@@ -883,7 +881,7 @@ export function ArchitectureRenderer({
             </div>
           )}
           {!selectedNodeObj && selectedEdgeObj && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-cyan-500/30 bg-cyan-500/5 px-3 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-foreground">
                   Selected connection:{" "}
@@ -892,7 +890,7 @@ export function ArchitectureRenderer({
                   {nodeLabelById[selectedEdgeObj.target] ?? selectedEdgeObj.target}
                 </span>
                 {selectedEdgeObj.label && (
-                  <span className="font-mono text-[10px] text-muted-foreground">
+                  <span className="font-mono text-xs text-muted-foreground">
                     ({selectedEdgeObj.label})
                   </span>
                 )}
@@ -900,7 +898,7 @@ export function ArchitectureRenderer({
               <button
                 type="button"
                 onClick={resetSelection}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label="Clear selected connection"
               >
                 <X className="h-3 w-3" />

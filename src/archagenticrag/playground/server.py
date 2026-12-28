@@ -80,6 +80,7 @@ from archagenticrag.playground.graph_rag import build_or_load_graph, list_cached
 from archagenticrag.playground.providers import (
     BudgetAndUsageCallback,
     build_playground_llm,
+    failover_meta,
     list_configured_providers,
     loaded_pricing_count,
     redact_secrets,
@@ -431,6 +432,7 @@ def playground_meta() -> PlaygroundMetaResponse:
     return PlaygroundMetaResponse(
         strategies=STRATEGY_CATALOG,
         providers=list_configured_providers(),
+        failover=failover_meta(),
         embedding_models=SUPPORTED_EMBEDDING_MODELS,
         reranker_models=SUPPORTED_RERANKER_MODELS,
         modular_options=get_modular_options(),
@@ -816,6 +818,7 @@ def graph_index(req: GraphIndexRequest, request: Request) -> GraphIndexResponse:
                 temperature=0.0,
                 max_tokens=req.max_tokens,
                 timeout_s=req.timeout_s,
+                auto_mode=not (req.provider or "").strip(),
             )
         nx_graph, meta, cache_hit = build_or_load_graph(
             documents=documents,

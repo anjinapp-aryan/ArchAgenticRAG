@@ -894,7 +894,8 @@ def test_single_provider_timeout_and_retry_applied_at_construction(monkeypatch):
     )
     assert fallback_active is False
     assert llm.root_client.timeout == 17.0
-    assert llm.root_client.max_retries == 2
+    # Retries belong to the failover transport only (bounded, recorded); SDK retries are off so they never multiply.
+    assert llm.root_client.max_retries == 0
 
 
 def test_redact_secrets_scrubs_new_prefixes_and_env_values(monkeypatch):

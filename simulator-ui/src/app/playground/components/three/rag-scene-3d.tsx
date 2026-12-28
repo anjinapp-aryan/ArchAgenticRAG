@@ -198,8 +198,8 @@ export function RagScene3D({
 
   return (
     <>
-      <color attach="background" args={["#070b14"]} />
-      <fog attach="fog" args={["#070b14", 26, 62]} />
+      <color attach="background" args={["#0B1220"]} />
+      <fog attach="fog" args={["#0B1220", 26, 62]} />
 
       {/* Controlled dark futuristic studio lighting */}
       <ambientLight intensity={0.48} color="#cbd5e1" />
@@ -253,7 +253,7 @@ export function RagScene3D({
       )}
 
       {/* Subtle spatial reference plane & click-to-deselect floor */}
-      <gridHelper args={[52, 52, "#1e3a5f", "#0f1f38"]} position={[0, -0.62, 0]} />
+      <gridHelper args={[52, 52, "#22314A", "#141F33"]} position={[0, -0.62, 0]} />
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, -0.63, 0]}
@@ -265,7 +265,7 @@ export function RagScene3D({
         }}
       >
         <planeGeometry args={[92, 92]} />
-        <meshStandardMaterial color="#050912" roughness={0.95} metalness={0.1} />
+        <meshStandardMaterial color="#0B1220" roughness={0.95} metalness={0.1} />
       </mesh>
 
       {/* Two-lane Naive RAG architectural floor bands & shared junction pad */}
